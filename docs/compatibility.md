@@ -2,7 +2,7 @@
 
 Rules dsh-context holds on every supported `@deepseek-ai/dsh` release, and the evidence for each. Unmarked paths are in this repo; `dsh:` paths are in the harness tree read at the staged baseline tag (`dsh-v0.2.0-rc.2`, `dsh-v0.2.1-rc.2`, `dsh-v0.2.2-rc.1`, `dsh-v0.2.2-rc.3`) unless another tag is named. A `.../` prefix continues the preceding path's directory. Source wins over this page.
 
-Last verified: **2026-11-26** (dsh-context `0.87.2`; dsh floors `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.2-rc.1`, plus the staged `0.2.2-rc.3` release and the `0.2.1-rc.2`…`rc.5` and `0.2.2`/master diffs).
+Last verified: **2026-11-28** (dsh-context `0.88.0`; dsh floors `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.2-rc.1`, plus the staged `0.2.2-rc.3` release and the `0.2.1-rc.2`…`rc.5` and `0.2.2`/master diffs).
 
 ## 1 · Supported set
 
@@ -49,6 +49,7 @@ Last verified: **2026-11-26** (dsh-context `0.87.2`; dsh floors `0.2.0-rc.2`, `0
 | `src/host/pricing.ts` `estimateReasoningTokens` / `estimateAnswerTokens` / `estimateCallTokens` | dsh: `packages/llm/token-meter/src/estimate.ts` — reasoning/text/tool-call arms of `estimateContent` |
 | `src/shared/fileTokens.ts` (attachment chip) | dsh: `packages/llm/llm/src/content.ts` `fileHandleText` — handle text, never bytes; the chip cannot know the resolvable-path sentence, so it is a lower bound |
 | `src/client/components/statsTiming.tsx` TPS chip | dsh: `packages/llm/llm/src/assistant-stream.ts` `assistantStreamFirstTokenTime` |
+| `src/client/components/requestDetail.tsx` per-step throughput chip | dsh: `packages/client/ui-trajectory/src/client/TrajectoryTable.tsx` `throughput` — provider output tokens ÷ (assistant/message event time − first token), one decimal, no chip when usage, the first token or a positive window is absent |
 | `src/client/headline.ts` `occupancyPercent` | dsh: `packages/client/ui-conversation/src/client/context-occupancy.ts` `contextOccupancy` — the plugin mirrors the clamped ratio and prints one decimal; kernel-internal, hence mirrored |
 | `src/client/reserve.ts` | dsh: `packages/compaction/compaction-basic/src/config.ts` — shipped defaults only (`0.8` / `65536`); a non-positive budget is refused (`TargetPressureConfigError`), so the bar paints no masks |
 
