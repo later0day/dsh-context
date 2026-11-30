@@ -20,6 +20,7 @@ import {
   providerModelLabelOf,
   sessionTitlesOf,
   sessionsFaceOf,
+  subagentCountOf,
   subagentCostFoldOf,
   type AgentForest,
 } from '../../src/client/agentTree'
@@ -36,15 +37,17 @@ describe('agentRowOf', () => {
     assert.deepEqual(agentRowOf({}), {
       running: false, blank: false, updatedAt: 0,
     })
-    assert.deepEqual(agentRowOf({
-      displayTitle: 'Main', title: 'T', parentId: 'p', origin: 'subagent',
-      running: true, blank: true, updatedAt: 42,
-      projectionValues: { title: 'x' },
-    }), {
-      displayTitle: 'Main', title: 'T', parentId: 'p', origin: 'subagent',
-      running: true, blank: true, updatedAt: 42,
-      projections: { title: 'x' },
-    })
+    for (const origin of ['subagent', 'side'] as const) {
+      assert.deepEqual(agentRowOf({
+        displayTitle: 'Main', title: 'T', parentId: 'p', origin,
+        running: true, blank: true, updatedAt: 42,
+        projectionValues: { title: 'x' },
+      }), {
+        displayTitle: 'Main', title: 'T', parentId: 'p', origin,
+        running: true, blank: true, updatedAt: 42,
+        projections: { title: 'x' },
+      })
+    }
     assert.deepEqual(agentRowOf({
       displayTitle: 1, title: null, parentId: 2, origin: false,
       running: 'yes', updatedAt: 'soon', projectionValues: 7,
@@ -54,8 +57,9 @@ describe('agentRowOf', () => {
 })
 
 describe('familyParentOf', () => {
-  test('only a subagent row draws a family edge — fork seed lineage does not', () => {
+  test('only a subagent row draws a family edge — fork seeds and side conversations do not', () => {
     assert.equal(familyParentOf({ parentId: 'p', origin: 'subagent', running: false, blank: false, updatedAt: 0 }), 'p')
+    assert.equal(familyParentOf({ parentId: 'p', origin: 'side', running: false, blank: false, updatedAt: 0 }), undefined)
     assert.equal(familyParentOf({ parentId: 'p', running: false, blank: false, updatedAt: 0 }), undefined)
     assert.equal(familyParentOf({ origin: 'subagent', running: false, blank: false, updatedAt: 0 }), undefined)
     assert.equal(familyParentOf(undefined), undefined)
@@ -609,6 +613,30 @@ describe('subagentCostFoldOf', () => {
     }
     assert.deepEqual(subagentCostFoldOf(snap(byId), 'root'), { usage: null, cold: [], count: 0, costRead: { usd: null, ready: true } })
     assert.deepEqual(subagentCostFoldOf(snap(byId), 'fork'), { usage: COST_A, cold: [], count: 1, costRead: { usd: null, ready: true } })
+  })
+})
+
+describe('subagentCountOf', () => {
+  test('counts the whole descendant subtree and reports an unready list as unknown', () => {
+    const byId = {
+      root: row(),
+      kid: row({ parentId: 'root', origin: 'subagent' }),
+      grand: row({ parentId: 'kid', origin: 'subagent' }),
+      blank: row({ parentId: 'root', origin: 'subagent', blank: true }),
+      side: row({ parentId: 'root', origin: 'side' }),
+      orphan: row({ parentId: 'missing', origin: 'subagent' }),
+      junk: 7,
+    }
+    assert.equal(subagentCountOf(snap(byId), 'root'), 2)
+    assert.equal(subagentCountOf(snap(byId), 'kid'), 1)
+    assert.equal(subagentCountOf(snap(byId), 'stranger'), null)
+    assert.equal(subagentCountOf(undefined, 'root'), null)
+    assert.equal(subagentCountOf(null, 'root'), null)
+    assert.equal(subagentCountOf({}, 'root'), null)
+    assert.equal(subagentCountOf(snap({ root: row() }), undefined), null)
+    assert.equal(subagentCountOf(snap({ root: row() }), ''), null)
+    assert.equal(subagentCountOf(snap({ root: row() }), 'root'), 0)
+    assert.equal(subagentCountOf(snap({ root: row({ blank: true }) }), 'root'), 0)
   })
 })
 

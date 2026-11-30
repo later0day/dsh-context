@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'vitest'
 import { attachmentExtension, attachmentOf, attachmentsIn, isImageName, leafNameOf } from '../../src/shared/attachment'
-import { dayKeyOf, endOfDayKey, monthGridOf, shiftDayKey, shiftMonthKey, startOfDayKey, sundayOfWeek, weekdayOf } from '../../src/shared/days'
+import { dayKeyOf, endOfDayKey, monthGridOf, shiftDayKey, shiftMonthKey, startOfDayKey, startOfRecentRange, sundayOfWeek, weekdayOf } from '../../src/shared/days'
 import { amountOf, asPlainObject, asRecord, stringOf } from '../../src/shared/decode'
 import { estimateSystemContent, estimateSystemTokens } from '../../src/shared/estimate'
 import { estimateFileTokens } from '../../src/shared/fileTokens'
@@ -210,6 +210,19 @@ describe('startOfDayKey / endOfDayKey', () => {
   })
 })
 
+describe('startOfRecentRange', () => {
+  test('opens at local midnight, today counted as the last day of the range', () => {
+    const late = new Date(2026, 10, 29, 22, 40).getTime()
+    assert.equal(startOfRecentRange('today', late), new Date(2026, 10, 29).getTime())
+    assert.equal(startOfRecentRange('7d', late), new Date(2026, 10, 23).getTime())
+    assert.equal(startOfRecentRange('30d', late), new Date(2026, 9, 31).getTime())
+  })
+
+  test('reaches back across a year boundary', () => {
+    assert.equal(startOfRecentRange('7d', new Date(2026, 0, 3, 1).getTime()), new Date(2025, 11, 28).getTime())
+  })
+})
+
 describe('shiftMonthKey', () => {
   test('steps across month and year boundaries', () => {
     assert.equal(shiftMonthKey('2026-10', 1), '2026-11')
@@ -333,23 +346,31 @@ describe('estimateSystemContent', () => {
     assert.equal(estimateSystemContent([{ type: 'text', text: 'abcdefgh' }]), 2 + 4)
     assert.equal(
       estimateSystemContent([{ type: 'text', text: 'abcd' }, { type: 'text', text: 'efgh' }]),
-      2 + 4,
-      'blocks are summed before the density divide, exactly like the harness estimator',
+      3 + 4,
+      'blocks are joined by a blank line before the density divide, exactly like the harness estimator',
     )
     assert.equal(estimateSystemContent([]), 0)
     assert.equal(estimateSystemContent(undefined), 0)
     assert.equal(estimateSystemContent('text'), 0)
   })
 
+  test('trims each text block and prices an all-blank prompt as zero', () => {
+    assert.equal(
+      estimateSystemContent([{ type: 'text', text: '  alpha  ' }, { type: 'text', text: '\nbeta\n' }]),
+      Math.ceil(('alpha' + '\n\n' + 'beta').length / 4) + 4,
+    )
+    assert.equal(estimateSystemContent([{ type: 'text', text: '   ' }, { type: 'text', text: '\n' }]), 0)
+  })
+
   test('a non-text element falls back to its JSON length; hostile elements degrade instead of throwing', () => {
     const block = { type: 'image', attachment: { width: 1, height: 1 } }
     assert.equal(estimateSystemContent([block]), Math.ceil(JSON.stringify(block).length / 4) + 4)
     assert.equal(estimateSystemContent([7]), Math.ceil('7'.length / 4) + 4)
-    assert.equal(estimateSystemContent([undefined]), 0 + 4)
+    assert.equal(estimateSystemContent([undefined]), 0, 'an unpriced element adds nothing')
     assert.equal(estimateSystemContent([{ type: 'text', text: 42 }]), Math.ceil('{"type":"text","text":42}'.length / 4) + 4)
     const cyclic: Record<string, unknown> = { type: 'weird' }
     cyclic.self = cyclic
-    assert.equal(estimateSystemContent([cyclic]), 4, 'role framing survives, content prices 0')
+    assert.equal(estimateSystemContent([cyclic]), 0, 'an unserializable element adds nothing')
   })
 })
 })
