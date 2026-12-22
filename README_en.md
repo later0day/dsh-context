@@ -17,7 +17,7 @@
 [`dsh-context`](https://www.npmjs.com/package/dsh-context) provides full context lifecycle management features.
 - **Context Insights page** — the cross-session overview as a first-level sidebar panel (beside Plugins and Automation tasks): KPI band with a 7-day token/cost usage chart, activity heatmap, aggregate composition ring, and filterable session cards that jump straight into any session.
 - **Context tab** — a UI context dashboard for DeepSeek Harness's context stats, composition, timeline, events, messages, and commands.
-- **Fleet tab** — the agent family's own page: the current agent, its parents, and every subagent as one live card each.
+- **Fleet tab** — the agent family's own page: context growth and usage, plus the current agent, its parents, and every subagent as one live card each.
 - **Context panel** — the same dashboard as a right-sidebar tab: pick **Context** on the sidebar's guide page and the panel opens beside the chat, agent network included.
 - **`/context` command** — the slash command shows the context model for current context composition and recent context evolution.
 
@@ -77,7 +77,7 @@ Five surfaces, one story — what your agent is carrying, how it got there, and 
 | --- | --- |
 | **Context Insights page** | Every session at a glance: usage, cost, cache hit, daily activity, and per-session context profiles — filtered by range, day, group, or search, one click to jump in. |
 | **Context tab** | The full dashboard: stats, composition, per-request context timeline, events, file activity, and command executions — in every session. |
-| **Fleet tab** | The agent network: the current agent, its parents, and every subagent, live. |
+| **Fleet tab** | Context added and token usage, the agent network, cross-agent collaboration, tasks, and events. |
 | **`/context` command** | A centered modal with the same composition and context browser, without leaving the chat. |
 | **Preferences card** | Per-user defaults: the panel entry, Insights range, timeline and sort defaults, and the system prompt prefix/suffix joined around every session. |
 
@@ -146,7 +146,7 @@ A six-color stacked bar against the model's full window (the two hatched masks a
 One stacked bar per model request — finer than per-message — so you watch the window grow turn by turn:
 
 - **✨ Step brief** — three plain-language rows under the chart: **User** recalls the message that opened the turn, **In** lists what newly entered (usually the previous tool results), **Response** shows the reply and/or tools called. Click a row to open that exact message in the Context browser.
-- **Event flags** — compaction, pruning, skill injection, subagent creation, agent interaction and model switches, goal and team-task create/complete, todo add/done, user questions, plus the longest step and the biggest context jump, each get their own icon flag on the step they belong to; a dashed pole reaches the baseline, hover for the reading, click to open the step. Overview folds nearby events into one aggregate flag that jumps straight back to its step.
+- **Event flags** — compaction, pruning, skill injection, subagent creation, agent interaction and model switches, goal and team-task create/complete, todo add/done, user questions, computer use, plus the longest step and the biggest context jump, each get their own icon flag on the step they belong to; a dashed pole reaches the baseline, hover for the reading, click to open the step. Overview folds nearby events into one aggregate flag that jumps straight back to its step.
 - **Read it your way** — **Step / Turn** granularity, **Total** (cumulative makeup) or **Delta** (each request's signed change), and sideways scrolling through the whole session. In Delta mode, growth piles up above the baseline and a compaction dives below it:
 
 ![Context Timeline in Delta mode](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/history-delta.png)
@@ -210,11 +210,22 @@ Every shell and code run with its status, wall time, and step stamp, plus a sess
 
 ## 🚢 The Fleet tab
 
-Open any session and click the **Fleet** tab (right of **Context**) — the agent family on a page of its own: a summary band, the **Agent Network** and **Cross-Agent Collaboration** cards, then **Teamwork Tasks** and **Event Inspection**.
+Open any session and click the **Fleet** tab (right of **Context**) — the agent family on a page of its own: a summary band, the **Fleet Timeline** card, the **Agent Network** and **Cross-Agent Collaboration** cards, then **Teamwork Tasks** and **Event Inspection**.
 
-![The Fleet page for a six-agent team: fleet summary, Agent Network, Cross-Agent Collaboration, Teamwork Tasks, and Event Inspection](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
+![The Fleet page for a six-agent team: fleet summary, Fleet Timeline, Agent Network, Cross-Agent Collaboration, Teamwork Tasks, and Event Inspection](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
 
 The summary band counts agents, running agents, work items, and messages. Picking an agent in the graph or a lane narrows the collaboration view to that agent, so the page answers for one member at a time.
+
+### 📈 Fleet Timeline — growth and spend in one place
+
+![Fleet Timeline: the left chart shows current-agent and stacked other-agent context additions, and the right ledger shows total token usage by agent](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-context-increment.png)
+
+The top card pairs how the family's context grew with how many tokens each agent used:
+
+- **Added context, not billed usage** — the left chart plots how much each request's prompt context grew since the previous request (the first request counts in full; compaction drops are ignored). The current agent sits on the upper track and other agents stack below; the labels total each side's additions and steps, plus the peak of a single time bucket.
+- **Shared active time** — the x-axis follows the union of every agent's active step intervals, counting concurrent time once and removing stretches when the whole family is idle; long spans merge minutes into larger buckets.
+- **Usage ledger by default** — the right ledger lists each agent's total token usage on the same basis as the Agent Network cards (context re-counted on every request, output and cache included). Hovering a time bucket switches the ledger to that bucket's added context; click to pin it, click again to return.
+- **Linked events and selection** — delegation and report flags on the timeline open their matching event; wave chips focus the agents of a delegation wave. Clicking a ledger row or a stacked band selects that agent across the Fleet page. A failed refresh keeps the last data and offers Retry; with only the current agent, the other-agent tracks fold away.
 
 ### 🕸 Agent Network — the family portrait
 
@@ -258,7 +269,7 @@ The Context Insights preset buttons write the pick back as the stored default; e
 
 - **Cache footprint** — the plugin checkpoints only a compact per-session summary (composition, counts, cost/timing, model info) into dsh's projection cache; the heavy per-event details (surface text, request breakdowns, file ops, command programs, spans) are refolded from the durable log when a panel needs them, so the cache stays small even on long sessions. Detail views page the complete request, turn, event, surface-node, archive, file-op, command and span history from the durable log, loading each collection on demand when its card opens.
 - **Estimates vs actuals** — category figures use dsh's own fixed-density heuristic (the same one as its built-in token meter); the pinned timeline details show provider-reported actuals next to them, and the Token card pairs its ≈-estimated composition shares with the provider-exact billed total.
-- **Compatibility** — works on `@deepseek-ai/dsh` from **0.2.0-rc.2** (the `0.2.0` and `0.2.1` lines verified on their rc.2 releases, the `0.2.2` line on its rc.1 release, and the `0.2.3` alpha line on `0.2.3-alpha.4`), the V4 session-log generation, from one shape-driven code path. The per-release matrix and how it is verified: [docs/compatibility.md](docs/compatibility.md).
+- **Compatibility** — works on `@deepseek-ai/dsh` from **0.2.0-rc.2** (the `0.2.0` and `0.2.1` lines verified on their rc.2 releases, the `0.2.2` line on its rc.1 release, and the `0.3.0` line on `0.3.0-rc.2`), the V4 session-log generation, from one shape-driven code path. The per-release matrix and how it is verified: [docs/compatibility.md](docs/compatibility.md).
 - **I18n** — UI in 简体中文, English, 日本語, Español, Français, Deutsch, Русский, and Português (switching languages needs dsh 0.2.2+; earlier supported lines offer Chinese and English only).
 
 ## Like it?

@@ -1,9 +1,25 @@
-import { act, createElement as h, useState, type ReactElement } from 'react'
 import assert from 'node:assert/strict'
+import { act, createElement as h, useState, type ReactElement } from 'react'
 import { describe, test, vi } from 'vitest'
-import { StepPick } from '../../../src/client/components/browserPick'
 import type { StepPickOption } from '../../../src/client/components/browserHelpers'
-import { click, fireScroll, hover, keydown, mount, press, query, queryAll, text, typeText, type Mounted } from '../helpers/kit'
+import { StepPick } from '../../../src/client/components/browserPick'
+import {
+  ControlledResizeObserver,
+  click,
+  fireScroll,
+  hover,
+  keydown,
+  mount,
+  press,
+  query,
+  text,
+  typeText,
+  type Mounted,
+  assertElementCount,
+  assertElementMissing,
+  textsOfElements,
+  assertElementText,
+} from '../helpers/kit'
 
 const OPTIONS = [
   { value: 'live', label: 'Live' },
@@ -23,7 +39,10 @@ function Harness(props: { initial?: string; onChange?: (next: string) => void })
     options: OPTIONS,
     search: { filter: searchOptions, placeholder: 'Filter steps…', emptyLabel: 'No matching steps', clearLabel: 'Clear input' },
     ariaLabel: 'Pick a step',
-    onChange: (next) => { setValue(next); props.onChange?.(next) },
+    onChange: next => {
+      setValue(next)
+      props.onChange?.(next)
+    },
   })
 }
 
@@ -39,7 +58,10 @@ function NoSearchHarness(props: { onChange?: (next: string) => void }): ReactEle
     value,
     options: METRICS,
     ariaLabel: 'Timeline metric',
-    onChange: (next) => { setValue(next); props.onChange?.(next) },
+    onChange: next => {
+      setValue(next)
+      props.onChange?.(next)
+    },
   })
 }
 
@@ -60,13 +82,19 @@ function option(value: string): HTMLElement {
 }
 
 function labels(): string[] {
-  return queryAll(document.body, '.lc-br-pick-opt').map(row => text(row))
+  return textsOfElements(document.body, '.lc-br-pick-opt')
 }
 
 describe('StepPick', () => {
   test('opens a searchable list, marks the current step, and picks a row', async () => {
     const changed: string[] = []
-    const m = await mount(h(Harness, { onChange: (next) => { changed.push(next) } }))
+    const m = await mount(
+      h(Harness, {
+        onChange: next => {
+          changed.push(next)
+        },
+      }),
+    )
     try {
       assert.equal(trigger(m).dataset.value, 'live')
       assert.equal(text(trigger(m)), 'Live')
@@ -89,7 +117,7 @@ describe('StepPick', () => {
       await click(option('20'))
       assert.deepEqual(changed, ['20'])
       assert.equal(trigger(m).dataset.value, '20')
-      assert.equal(document.body.querySelector('.lc-br-pick-list'), null)
+      assertElementMissing(document.body, '.lc-br-pick-list')
       assert.equal(document.activeElement, trigger(m), 'the pick hands focus back to the trigger')
     } finally {
       await m.unmount()
@@ -111,6 +139,32 @@ describe('StepPick', () => {
     }
   })
 
+  test('an open popover repositions on resize and disconnects on close', async () => {
+    vi.stubGlobal('ResizeObserver', ControlledResizeObserver)
+    ControlledResizeObserver.reset()
+    const m = await mount(h(Harness, {}))
+    try {
+      await click(trigger(m))
+      const panel = query(document.body, '.lc-br-pick-pop')
+      const observer = ControlledResizeObserver.all.find(entry => entry.targets.includes(panel))
+      assert.ok(observer !== undefined)
+      const rect = { left: 100, right: 900, top: 700, bottom: 720, width: 800, height: 20, x: 100, y: 700, toJSON: () => ({}) }
+      trigger(m).getBoundingClientRect = () => rect
+      Object.defineProperty(panel, 'offsetWidth', { configurable: true, value: 200 })
+      Object.defineProperty(panel, 'offsetHeight', { configurable: true, value: 100 })
+      await act(async () => {
+        observer.callback([], observer)
+      })
+      assert.equal(panel.style.left, '700px')
+      assert.equal(panel.style.top, '594px')
+      await keydown('Escape', search())
+      assert.equal(observer.targets.length, 0)
+    } finally {
+      await m.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
   test('filters by label or seq, clears on the first Escape, and closes on the second', async () => {
     const m = await mount(h(Harness, {}))
     try {
@@ -121,10 +175,10 @@ describe('StepPick', () => {
       assert.deepEqual(labels(), ['T2 · S0'], 'the seq itself matches too')
       await typeText(search(), 'zzz')
       assert.deepEqual(labels(), [])
-      assert.equal(query(document.body, '.lc-br-pick-empty').textContent, 'No matching steps')
+      assertElementText(document.body, '.lc-br-pick-empty', 'No matching steps')
       await keydown('Escape', search())
       assert.equal(search().value, '', 'the first Escape clears the filter')
-      assert.equal(queryAll(document.body, '.lc-br-pick-opt').length, 3)
+      assertElementCount(document.body, '.lc-br-pick-opt', 3)
       await keydown('Escape', search())
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'false')
       assert.equal(document.activeElement, trigger(m))
@@ -135,7 +189,13 @@ describe('StepPick', () => {
 
   test('walks the highlighted row with the arrow keys and settles it with Enter', async () => {
     const changed: string[] = []
-    const m = await mount(h(Harness, { onChange: (next) => { changed.push(next) } }))
+    const m = await mount(
+      h(Harness, {
+        onChange: next => {
+          changed.push(next)
+        },
+      }),
+    )
     try {
       await click(trigger(m))
       await keydown('ArrowUp', search())
@@ -153,7 +213,13 @@ describe('StepPick', () => {
 
   test('an empty filter ignores the arrow keys and Enter, and Tab leaves the list', async () => {
     const changed: string[] = []
-    const m = await mount(h(Harness, { onChange: (next) => { changed.push(next) } }))
+    const m = await mount(
+      h(Harness, {
+        onChange: next => {
+          changed.push(next)
+        },
+      }),
+    )
     try {
       await click(trigger(m))
       await typeText(search(), 'zzz')
@@ -173,16 +239,22 @@ describe('StepPick', () => {
     const m = await mount(h(Harness, {}))
     try {
       await click(trigger(m))
-      await act(async () => { trigger(m).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+      await act(async () => {
+        trigger(m).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      })
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'true', 'a press inside the control keeps it open')
-      await act(async () => { option('live').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+      await act(async () => {
+        option('live').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      })
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'true', 'a press inside the panel keeps it open')
       await click(trigger(m))
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'false', 'a second trigger click closes')
       await click(trigger(m))
       window.dispatchEvent(new MouseEvent('pointerdown'))
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'true', 'a window target is not an outside press')
-      await act(async () => { document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+      await act(async () => {
+        document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      })
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'false')
     } finally {
       await m.unmount()
@@ -193,7 +265,9 @@ describe('StepPick', () => {
     const m = await mount(h(Harness, {}))
     try {
       await click(trigger(m))
-      await act(async () => { window.dispatchEvent(new Event('resize')) })
+      await act(async () => {
+        window.dispatchEvent(new Event('resize'))
+      })
       assert.equal(trigger(m).getAttribute('aria-expanded'), 'false')
     } finally {
       await m.unmount()
@@ -215,12 +289,18 @@ describe('StepPick', () => {
 
   test('without a search field the list takes the keyboard and settles with Enter', async () => {
     const changed: string[] = []
-    const m = await mount(h(NoSearchHarness, { onChange: (next) => { changed.push(next) } }))
+    const m = await mount(
+      h(NoSearchHarness, {
+        onChange: next => {
+          changed.push(next)
+        },
+      }),
+    )
     try {
       assert.equal(trigger(m).getAttribute('title'), 'Duration tip')
       assert.equal(trigger(m).getAttribute('aria-controls'), null)
       await click(trigger(m))
-      assert.equal(document.body.querySelector('.lc-br-pick-search'), null)
+      assertElementMissing(document.body, '.lc-br-pick-search')
       assert.equal(trigger(m).getAttribute('aria-controls'), list().id)
       assert.equal(document.activeElement, list(), 'the list holds the keyboard')
       assert.equal(list().getAttribute('tabindex'), '-1')
@@ -230,7 +310,7 @@ describe('StepPick', () => {
       await keydown('Enter', list())
       assert.deepEqual(changed, ['tps'])
       assert.equal(trigger(m).dataset.value, 'tps')
-      assert.equal(document.body.querySelector('.lc-br-pick-list'), null)
+      assertElementMissing(document.body, '.lc-br-pick-list')
       assert.equal(document.activeElement, trigger(m), 'the pick hands focus back to the trigger')
 
       await keydown('ArrowUp', trigger(m))

@@ -1,11 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import { parentPort, Worker, type MessagePort } from 'node:worker_threads'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { Config } from './config'
 import { createContextActivityDefinition, type ActivityState } from './activity'
+import type { Config } from './config'
+import type { TimelineState } from './foldState'
 import type { WiredProjection } from './projection'
 import { asRecord } from './record'
-import type { TimelineState } from './foldState'
 import { createContextTimelineDefinition } from './timeline'
 
 export interface FoldedOverview {
@@ -14,6 +14,12 @@ export interface FoldedOverview {
   lastPromptAt: number
   blank: boolean
   title?: string
+}
+
+export function foldOverview(config: Config, events: readonly SessionEvent[]): FoldedOverview {
+  const folder = new OverviewFolder(config)
+  folder.apply(events)
+  return folder.end()
 }
 
 export interface FoldPool {
@@ -62,10 +68,7 @@ class OverviewFolder {
         if (typeof title === 'string' && title !== '') this.title = title
       }
       const source = asRecord(data?.source)
-      if (eventType === 'user/message' && source?.kind === 'user'
-        && typeof event.time === 'number' && Number.isFinite(event.time)) {
-        this.lastPromptAt = event.time
-      }
+      if (eventType === 'user/message' && source?.kind === 'user' && typeof event.time === 'number' && Number.isFinite(event.time)) this.lastPromptAt = event.time
     }
   }
 
@@ -89,9 +92,8 @@ export function startFoldWorkerChannel(port: FoldPort | null = parentPort): void
     const data = asRecord(message)
     if (data === null) return
     try {
-      if (data.kind === 'begin') {
-        folder = new OverviewFolder(asRecord(data.config) ?? {})
-      } else if (data.kind === 'chunk' && folder !== null && Array.isArray(data.events)) {
+      if (data.kind === 'begin') folder = new OverviewFolder(asRecord(data.config) ?? {})
+      else if (data.kind === 'chunk' && folder !== null && Array.isArray(data.events)) {
         folder.apply(data.events as SessionEvent[])
         port.postMessage({ kind: 'ack' })
       } else if (data.kind === 'end' && folder !== null) {
@@ -226,7 +228,7 @@ export function createFoldPool(spawnWorker: () => Worker = spawnFoldWorker, opti
       })
       pump()
     })
-    next.on('error', (error) => {
+    next.on('error', error => {
       fail(error instanceof Error ? error : new Error(String(error)), next)
     })
     next.on('exit', () => {
@@ -244,18 +246,19 @@ export function createFoldPool(spawnWorker: () => Worker = spawnFoldWorker, opti
   }
 
   return {
-    fold: (config, events) => new Promise<FoldedOverview>((resolve, reject) => {
-      if (disposed) {
-        reject(new Error('fold worker disposed'))
-        return
-      }
-      if (queue.length >= maxQueue) {
-        reject(new Error('fold worker queue is full'))
-        return
-      }
-      queue.push({ config, events, resolve, reject })
-      pump()
-    }),
+    fold: (config, events) =>
+      new Promise<FoldedOverview>((resolve, reject) => {
+        if (disposed) {
+          reject(new Error('fold worker disposed'))
+          return
+        }
+        if (queue.length >= maxQueue) {
+          reject(new Error('fold worker queue is full'))
+          return
+        }
+        queue.push({ config, events, resolve, reject })
+        pump()
+      }),
     dispose: () => {
       if (disposed) return
       disposed = true

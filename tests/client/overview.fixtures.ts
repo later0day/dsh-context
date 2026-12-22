@@ -1,9 +1,9 @@
-import { vi } from 'vitest'
 import assert from 'node:assert/strict'
+import { vi } from 'vitest'
 import { rangeWindowOf, type OverviewRange, type TallyStat } from '../../src/client/overview'
 import { UNGROUPED_KEY } from '../../src/client/overviewModel'
-import type { ContextActivity, OverviewCoverage, OverviewPick, OverviewScope, OverviewSort, OverviewTallyField } from '../../src/shared/types'
 import { dayKeyOf } from '../../src/shared/days'
+import type { ContextActivity, OverviewCoverage, OverviewPick, OverviewScope, OverviewSort, OverviewTallyField } from '../../src/shared/types'
 import { queryAll, text } from './helpers/kit'
 
 export const win = (range: OverviewRange, now: number) => rangeWindowOf(range, now)
@@ -91,17 +91,7 @@ export function panelRows(): ServerRow[] {
       dayTokens: { [YESTERDAY]: 25 },
       tallies: { tools: ['grep'], cmds: ['node'] },
     },
-    {
-      id: 'c',
-      title: 'gamma session',
-      updatedAt: NOW - 40 * 86_400_000,
-      tokens: 0,
-      turns: 0,
-      parts: [],
-      total: 0,
-      activeDays: [],
-      dayTokens: {},
-    },
+    { id: 'c', title: 'gamma session', updatedAt: NOW - 40 * 86_400_000, tokens: 0, turns: 0, parts: [], total: 0, activeDays: [], dayTokens: {} },
   ]
 }
 
@@ -130,7 +120,10 @@ export function pinCurrentSession(id: string | null): void {
   else localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: id }))
 }
 
-export const hookOf = (snapshot: unknown) => (<T>(sel: (s: unknown) => T): T => sel(snapshot))
+export const hookOf =
+  (snapshot: unknown) =>
+  <T>(sel: (s: unknown) => T): T =>
+    sel(snapshot)
 
 export function panelSummaryRaw(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -152,7 +145,11 @@ export function panelSummaryRaw(over: Record<string, unknown> = {}): Record<stri
       { key: 'zero', value: 0 },
     ],
     timing: { wallMs: 180_000, ttftMs: 2_000, genMs: 60_000, calls: 8, toolsMs: 40_000, toolBusyMs: 30_000, toolCalls: 14, tools: {} },
-    windowTiming: { calls: 8, toolCalls: 14, toolsMs: 40_000, wallMs: 180_000 },
+    windowTiming: { calls: 8, toolCalls: 14, toolsMs: 40_000, activeMs: 180_000 },
+    series: [
+      { from: YESTERDAY, to: YESTERDAY, tokens: 800, costUsd: 0.6 },
+      { from: TODAY, to: TODAY, tokens: 1000, costUsd: 0.9 },
+    ],
     coverage: COMPLETE_COVERAGE,
     ...over,
   }
@@ -196,9 +193,7 @@ function matchesFilters(row: ServerRow, scope: OverviewScope, pick: OverviewPick
     if (!inTitle && !inCwd && !inLastUser) return false
   }
   if (scope.group !== null && scope.group !== undefined) {
-    const groupMatch = scope.group === UNGROUPED_KEY || scope.group === '__ungrouped__'
-      ? row.group === undefined
-      : row.group === scope.group
+    const groupMatch = scope.group === UNGROUPED_KEY || scope.group === '__ungrouped__' ? row.group === undefined : row.group === scope.group
     if (!groupMatch) return false
   }
   if (pick !== null && pick !== undefined && row.tallies?.[pick.field]?.includes(pick.name) !== true) return false
@@ -223,16 +218,14 @@ function groupCountsOf(rows: readonly ServerRow[], workspaces: readonly string[]
 
 export function panelSummaryValue(body: Record<string, unknown>, rows: readonly ServerRow[] = panelRows()): Record<string, unknown> {
   const scope = scopeOf(body)
-  const coverage = scope.coverage ?? 'all'
-  const scoped = rows.filter(row => inRangeOf(row, scope.range))
-  const covered = scoped.filter(row => coveredOf(row, coverage))
+  const scoped = rows.filter(row => inRangeOf(row, scope.range) && (scope.day === null || scope.day === undefined || row.activeDays.includes(scope.day)))
   return {
     revision: 'rev-summary',
     pricingReady: true,
     summary: panelSummaryRaw({
-      sessions: covered.length,
+      sessions: scoped.length,
       sessionsTotal: rows.length,
-      archivedScoped: covered.filter(row => row.archived === true).length,
+      archivedScoped: scoped.filter(row => row.archived === true).length,
       sessionsArchived: rows.filter(row => row.archived === true).length,
     }),
   }
@@ -250,11 +243,7 @@ export function panelDaysValue(): Record<string, unknown> {
   }
 }
 
-export function panelPageValue(
-  body: Record<string, unknown>,
-  rows: readonly ServerRow[] = panelRows(),
-  workspaces: readonly string[] = ['workspace-one'],
-): Record<string, unknown> {
+export function panelPageValue(body: Record<string, unknown>, rows: readonly ServerRow[] = panelRows(), workspaces: readonly string[] = ['workspace-one']): Record<string, unknown> {
   const scope = scopeOf(body)
   const pick = (body.pick ?? null) as OverviewPick | null
   const filtered = rows.filter(row => matchesFilters(row, scope, pick))
@@ -271,24 +260,26 @@ export function panelPageValue(
     revision: 'rev-page',
     pricingReady: true,
     page: {
-      items: sorted.slice(index * 12, (index + 1) * 12).map(row => ({
-        id: row.id,
-        title: row.title,
-        ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
-        updatedAt: row.updatedAt,
-        running: row.running === true,
-        archived: row.archived === true,
-        ...(row.group === undefined ? {} : { group: row.group }),
-        tokens: row.tokens,
-        turns: row.turns,
-        ...(row.steps === undefined ? {} : { steps: row.steps }),
-        parts: row.parts,
-        total: row.total,
-        ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
-        ...(row.costUsd === undefined ? { costUsd: null } : { costUsd: row.costUsd }),
-        ...(row.createdDay === undefined ? {} : { createdDay: row.createdDay }),
-        ...(row.lastUser === undefined ? {} : { lastUser: row.lastUser }),
-      })),
+      items: sorted
+        .slice(index * 12, (index + 1) * 12)
+        .map(row => ({
+          id: row.id,
+          title: row.title,
+          ...(row.cwd === undefined ? {} : { cwd: row.cwd }),
+          updatedAt: row.updatedAt,
+          running: row.running === true,
+          archived: row.archived === true,
+          ...(row.group === undefined ? {} : { group: row.group }),
+          tokens: row.tokens,
+          turns: row.turns,
+          ...(row.steps === undefined ? {} : { steps: row.steps }),
+          parts: row.parts,
+          total: row.total,
+          ...(row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow }),
+          ...(row.costUsd === undefined ? { costUsd: null } : { costUsd: row.costUsd }),
+          ...(row.createdDay === undefined ? {} : { createdDay: row.createdDay }),
+          ...(row.lastUser === undefined ? {} : { lastUser: row.lastUser }),
+        })),
       index,
       count,
       total: sorted.length,
@@ -303,21 +294,11 @@ export function panelTallyValue(body: Record<string, unknown>, tallies: ServerTa
   return { revision: 'rev-tally', pricingReady: true, tally: { field, stats: tallies[field] } }
 }
 
-export function panelProjectsValue(body: Record<string, unknown>, rows: readonly ServerRow[] = panelRows()): Record<string, unknown> {
-  const scope = scopeOf(body)
-  const coverage = scope.coverage ?? 'all'
-  const window = rangeWindowOfScope(scope.range)
+export function panelProjectsValue(_body: Record<string, unknown>, rows: readonly ServerRow[] = panelRows()): Record<string, unknown> {
   const stats = new Map<string, { key: string; tokens: number; sessions: number }>()
   for (const row of rows) {
-    if (!coveredOf(row, coverage) || !inRangeOf(row, scope.range)) continue
     let tokens = 0
-    for (const [key, value] of Object.entries(row.dayTokens ?? {})) {
-      if (scope.day !== null && scope.day !== undefined) {
-        if (key === scope.day) tokens += value
-      } else if (dayInWindow(key, window)) {
-        tokens += value
-      }
-    }
+    for (const value of Object.values(row.dayTokens ?? {})) tokens += value
     const key = row.group ?? UNGROUPED_KEY
     const prev = stats.get(key)
     if (prev === undefined) stats.set(key, { key, tokens, sessions: 1 })
@@ -329,8 +310,7 @@ export function panelProjectsValue(body: Record<string, unknown>, rows: readonly
   return {
     revision: 'rev-projects',
     pricingReady: true,
-    projects: [...stats.values()].filter(stat => stat.tokens > 0).sort((left, right) => (right.tokens - left.tokens)
-      || left.key.localeCompare(right.key)),
+    projects: [...stats.values()].filter(stat => stat.tokens > 0).sort((left, right) => right.tokens - left.tokens || left.key.localeCompare(right.key)),
   }
 }
 
@@ -357,19 +337,20 @@ export function stubPanelRoutes(routes: PanelRoutes = {}): RouteCall[] {
   const rows = routes.rows ?? panelRows()
   vi.stubGlobal('fetch', async (input: unknown, init?: { body?: string; method?: string }) => {
     const route = String(input)
-    const body = init?.body === undefined ? {} : JSON.parse(init.body) as Record<string, unknown>
+    const body = init?.body === undefined ? {} : (JSON.parse(init.body) as Record<string, unknown>)
     calls.push({ route, body, method: init?.method })
     if (route.endsWith('/overview')) {
       const part = body.part
-      const value = part === 'summary'
-        ? await (routes.summary ?? ((request: Record<string, unknown>) => panelSummaryValue(request, rows)))(body)
-        : part === 'days'
-          ? await (routes.days ?? panelDaysValue)(body)
-          : part === 'page'
-            ? await (routes.page ?? ((request: Record<string, unknown>) => panelPageValue(request, rows, routes.workspaces ?? ['workspace-one'])))(body)
-            : part === 'projects'
-              ? await (routes.projects ?? ((request: Record<string, unknown>) => panelProjectsValue(request, rows)))(body)
-              : await (routes.tally ?? ((request: Record<string, unknown>) => panelTallyValue(request, routes.tallies ?? panelTallies())))(body)
+      const value =
+        part === 'summary'
+          ? await (routes.summary ?? ((request: Record<string, unknown>) => panelSummaryValue(request, rows)))(body)
+          : part === 'days'
+            ? await (routes.days ?? panelDaysValue)(body)
+            : part === 'page'
+              ? await (routes.page ?? ((request: Record<string, unknown>) => panelPageValue(request, rows, routes.workspaces ?? ['workspace-one'])))(body)
+              : part === 'projects'
+                ? await (routes.projects ?? ((request: Record<string, unknown>) => panelProjectsValue(request, rows)))(body)
+                : await (routes.tally ?? ((request: Record<string, unknown>) => panelTallyValue(request, routes.tallies ?? panelTallies())))(body)
       return { ok: true, json: async () => ({ ok: true, value }) }
     }
     if (route.endsWith('/skills')) {

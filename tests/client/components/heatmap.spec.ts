@@ -1,8 +1,8 @@
-import { createElement as h } from 'react'
 import assert from 'node:assert/strict'
+import { createElement as h } from 'react'
 import { describe, test } from 'vitest'
 import { gridOf, makeHeatmap, todayKey } from '../../../src/client/components/heatmap'
-import { click, makeKit, mount, query, queryAll, text } from '../helpers/kit'
+import { click, makeKit, mount, query, queryAll, text, assertElementCount, assertElementTexts, assertElementHasClasses, assertElementAttribute } from '../helpers/kit'
 
 const kit = makeKit()
 const Heatmap = makeHeatmap(kit)
@@ -35,7 +35,7 @@ describe('Heatmap', () => {
   test('an empty ledger or a corrupt today key renders the empty note, no grid', async () => {
     const m = await mount(h(Heatmap, { days: {}, today: TODAY }))
     assert.ok(text(m.container).includes('No activity yet'))
-    assert.equal(queryAll(m.container, '.lc-heat-cell').length, 0)
+    assertElementCount(m.container, '.lc-heat-cell', 0)
     await m.unmount()
 
     const corrupt = await mount(h(Heatmap, { days: { '2026-09-16': { tokens: 5, sessions: 1, cost: null } }, today: 'junk' }))
@@ -67,22 +67,22 @@ describe('Heatmap', () => {
     assert.equal(byKey.get('2026-09-16')?.getAttribute('aria-label'), '2026-09-16\n2 active sessions\n100 tokens')
     assert.equal(byKey.get('2026-09-10')?.getAttribute('aria-label'), '2026-09-10\n1 active sessions\n30 tokens')
     const spans = queryAll(m.container, 'span.lc-heat-cell')
-    assert.ok(spans.length > 0)
-    assert.ok(spans.some(s => s.className.includes('lc-heat-future')), 'future placeholders present')
-    const wds = queryAll(m.container, '.lc-heat-wd')
-    assert.deepEqual(wds.map(w => w.textContent), ['', 'Mon', '', 'Wed', '', 'Fri', ''])
+    assert.ok(
+      spans.some(s => s.className.includes('lc-heat-future')),
+      'future placeholders present',
+    )
+    assertElementTexts(m.container, '.lc-heat-wd', ['', 'Mon', '', 'Wed', '', 'Fri', ''])
     await m.unmount()
   })
 
   test('a requests-only day is no activity: it renders as an inert tip cell, never a button', async () => {
-    const days = {
-      '2026-09-16': { tokens: 10, sessions: 1, cost: null },
-      '2026-09-15': { tokens: 0, sessions: 0, cost: null },
-      '2026-09-14': { tokens: 0, sessions: 2, cost: null },
-    }
+    const days = { '2026-09-16': { tokens: 10, sessions: 1, cost: null }, '2026-09-15': { tokens: 0, sessions: 0, cost: null }, '2026-09-14': { tokens: 0, sessions: 2, cost: null } }
     const m = await mount(h(Heatmap, { days, today: TODAY, weeks: 2 }))
     const buttons = queryAll<HTMLButtonElement>(m.container, 'button.lc-heat-cell')
-    assert.deepEqual(buttons.map(b => b.getAttribute('aria-label')?.split('\n')[0]), ['2026-09-14', '2026-09-16'])
+    assert.deepEqual(
+      buttons.map(b => b.getAttribute('aria-label')?.split('\n')[0]),
+      ['2026-09-14', '2026-09-16'],
+    )
     const inert = queryAll(m.container, 'span.lc-heat-cell').find(el => el.getAttribute('data-lc-tip') === '2026-09-15')
     assert.ok(inert !== undefined, 'the requests-only day keeps its bare-date tip but no button')
     await m.unmount()
@@ -91,13 +91,13 @@ describe('Heatmap', () => {
   test('month labels mark the columns where a month begins', async () => {
     const days = { '2026-09-16': { tokens: 10, sessions: 1, cost: null } }
     const m = await mount(h(Heatmap, { days, today: TODAY }))
-    assert.deepEqual(queryAll(m.container, '.lc-heat-mon').map(s => s.textContent), ['Aug', 'Sep'])
+    assertElementTexts(m.container, '.lc-heat-mon', ['Aug', 'Sep'])
     await m.unmount()
     const m2 = await mount(h(Heatmap, { days, today: TODAY, weeks: 2 }))
-    assert.deepEqual(queryAll(m2.container, '.lc-heat-mon').map(s => s.textContent), ['Sep'])
+    assertElementTexts(m2.container, '.lc-heat-mon', ['Sep'])
     await m2.unmount()
     const m3 = await mount(h(Heatmap, { days: { '2026-02-03': { tokens: 1, sessions: 1, cost: null } }, today: '2026-02-03', weeks: 2 }))
-    assert.deepEqual(queryAll(m3.container, '.lc-heat-mon').map(s => s.textContent), ['Jan', 'Feb'])
+    assertElementTexts(m3.container, '.lc-heat-mon', ['Jan', 'Feb'])
     await m3.unmount()
   })
 
@@ -112,36 +112,23 @@ describe('Heatmap', () => {
 
   test('cells carry the page hover tip in data attributes (date, sessions, tokens; an empty day the bare date)', async () => {
     const m = await mount(h(Heatmap, { days: { '2026-09-16': { tokens: 10, sessions: 3, cost: null } }, today: TODAY, weeks: 2 }))
-    assert.equal(
-      query<HTMLButtonElement>(m.container, 'button.lc-heat-cell').getAttribute('data-lc-tip'),
-      '2026-09-16\n3 active sessions\n10 tokens',
-    )
+    assertElementAttribute(m.container, 'button.lc-heat-cell', 'data-lc-tip', '2026-09-16\n3 active sessions\n10 tokens')
     assert.match(query(m.container, 'span.lc-heat-0').getAttribute('data-lc-tip') ?? '', /^\d{4}-\d{2}-\d{2}$/)
     await m.unmount()
   })
 
   test('clicking a data day pins it; clicking again releases; without a relay the cells stay inert', async () => {
     const picked: (string | null)[] = []
-    const record = (day: string | null): void => { picked.push(day) }
-    const m = await mount(h(Heatmap, {
-      days: { '2026-09-16': { tokens: 10, sessions: 1, cost: null } },
-      today: TODAY,
-      weeks: 2,
-      selected: null,
-      onSelect: record,
-    }))
+    const record = (day: string | null): void => {
+      picked.push(day)
+    }
+    const m = await mount(h(Heatmap, { days: { '2026-09-16': { tokens: 10, sessions: 1, cost: null } }, today: TODAY, weeks: 2, selected: null, onSelect: record }))
     const cell = query<HTMLButtonElement>(m.container, 'button.lc-heat-cell')
     await click(cell)
     assert.deepEqual(picked, ['2026-09-16'])
-    await m.update(h(Heatmap, {
-      days: { '2026-09-16': { tokens: 10, sessions: 1, cost: null } },
-      today: TODAY,
-      weeks: 2,
-      selected: '2026-09-16',
-      onSelect: record,
-    }))
-    assert.ok(query(m.container, 'button.lc-heat-cell').className.includes('lc-heat-on'))
-    assert.equal(query(m.container, 'button.lc-heat-cell').getAttribute('aria-pressed'), 'true')
+    await m.update(h(Heatmap, { days: { '2026-09-16': { tokens: 10, sessions: 1, cost: null } }, today: TODAY, weeks: 2, selected: '2026-09-16', onSelect: record }))
+    assertElementHasClasses(m.container, 'button.lc-heat-cell', ['lc-heat-on'])
+    assertElementAttribute(m.container, 'button.lc-heat-cell', 'aria-pressed', 'true')
     await click(query<HTMLButtonElement>(m.container, 'button.lc-heat-cell'))
     assert.deepEqual(picked, ['2026-09-16', null], 'the second click releases the pin')
     await m.unmount()

@@ -9,6 +9,7 @@ import {
   identityKey,
   overviewCachePath,
   overviewFoldVersions,
+  statHostOf,
   type CacheFs,
   type CachedSession,
   type DurableIdentity,
@@ -28,62 +29,42 @@ function sessionOf(id: string, options: { signature?: string; activity?: HostSes
     updatedAt: 1_700_000_000_000,
     blank: false,
     signature: options.signature ?? `sig-${id}`,
-    timeline: options.timeline === undefined
-      ? {
-        current: {
-          system: 1,
-          tools: 2,
-          user: 3,
-          inject: 0,
-          skill: 0,
-          assistant: 4,
-          assistantReasoning: 1,
-          assistantAnswerTokens: 2,
-          assistantCallTokens: 1,
-          tool: 5,
-          total: 15,
-        },
-        total: 15,
-        turns: 2,
-        steps: 3,
-        contextWindow: 128_000,
-        maxOutputTokens: 8_192,
-        model: 'deepseek-v4-flash',
-        lastUser: 'hello',
-        timing: {
-          wallMs: 100,
-          ttftMs: 10,
-          genMs: 80,
-          calls: 1,
-          toolsMs: 20,
-          toolCalls: 1,
-          tools: { bash: { calls: 1, ms: 20 } },
-          reasoningMs: 5,
-          toolBusyMs: 60,
-        },
-        generatedReasoning: 1,
-        generatedAnswerTokens: 2,
-        generatedCallTokens: 3,
-      }
-      : options.timeline,
-    activity: options.activity === undefined
-      ? {
-        days: {
-          '2026-11-01': {
-            tokens: 18,
-            requests: 2,
-            turns: 1,
-            toolCalls: 1,
-            toolsMs: 20,
-            wallMs: 100,
-            cost: { deepseek: { model: { off: { uncached: 10, cacheRead: 2, cacheWrite: 1, output: 5 } } } },
-            skills: { skill: { n: 1, last: 10 } },
-            tools: { bash: { n: 1, last: 20 } },
-            cmds: { 'git status': { n: 1, last: 30 } },
-          },
-        },
-      }
-      : options.activity,
+    timeline:
+      options.timeline === undefined
+        ? {
+            current: { system: 1, tools: 2, user: 3, inject: 0, skill: 0, assistant: 4, assistantReasoning: 1, assistantAnswerTokens: 2, assistantCallTokens: 1, tool: 5, total: 15 },
+            total: 15,
+            turns: 2,
+            steps: 3,
+            contextWindow: 128_000,
+            maxOutputTokens: 8_192,
+            model: 'deepseek-v4-flash',
+            lastUser: 'hello',
+            timing: { wallMs: 100, ttftMs: 10, genMs: 80, calls: 1, toolsMs: 20, toolCalls: 1, tools: { bash: { calls: 1, ms: 20 } }, reasoningMs: 5, toolBusyMs: 60 },
+            generatedReasoning: 1,
+            generatedAnswerTokens: 2,
+            generatedCallTokens: 3,
+          }
+        : options.timeline,
+    activity:
+      options.activity === undefined
+        ? {
+            days: {
+              '2026-11-01': {
+                tokens: 18,
+                requests: 2,
+                turns: 1,
+                toolCalls: 1,
+                toolsMs: 20,
+                wallMs: 100,
+                cost: { deepseek: { model: { off: { uncached: 10, cacheRead: 2, cacheWrite: 1, output: 5 } } } },
+                skills: { skill: { n: 1, last: 10 } },
+                tools: { bash: { n: 1, last: 20 } },
+                cmds: { 'git status': { n: 1, last: 30 } },
+              },
+            },
+          }
+        : options.activity,
   }
   return withMaterialization(session)
 }
@@ -219,9 +200,7 @@ function storeSessions(fs: FakeFs, root: string, records: { session: HostSession
     rows.push(canonicalOf(record.session, record.identity, record.versions))
     shards.set(shard, rows)
   }
-  for (const [shard, sessions] of shards) {
-    storeRaw(fs, join(root, `shard-${String(shard).padStart(2, '0')}.json`), sessions)
-  }
+  for (const [shard, sessions] of shards) storeRaw(fs, join(root, `shard-${String(shard).padStart(2, '0')}.json`), sessions)
 }
 
 function savedRecord(id: string, identity: DurableIdentity | null = identityOf(`/logs/${id}`, 1, 1)): CachedSession {
@@ -231,12 +210,31 @@ function savedRecord(id: string, identity: DurableIdentity | null = identityOf(`
 const PATH = '/home/.dsh/storages/dsh-context/overview-cache.v3'
 
 describe('overviewCache', () => {
+  test('statHostOf binds stat and the optional listing to their persistence face', async () => {
+    const face = {
+      count: 2,
+      stat(): Promise<unknown> {
+        return Promise.resolve({ count: this.count })
+      },
+      list(): Promise<unknown> {
+        return Promise.resolve([this.count])
+      },
+    }
+    const host = statHostOf(face)
+    assert.deepEqual(await host?.stat('a'), { count: 2 })
+    assert.deepEqual(await host?.list?.(), [2])
+    assert.equal(statHostOf(null), undefined)
+    assert.equal(statHostOf({ stat: 1 }), undefined)
+    assert.equal(statHostOf({ stat: async () => ({}) })?.list, undefined)
+  })
+
   test('resolves the cache path and identity keys', () => {
     assert.equal(overviewCachePath({ DSH_HOME: '/data/dsh' }, '/home/user'), join('/data/dsh', 'storages', 'dsh-context', OVERVIEW_CACHE_FILE))
     assert.equal(overviewCachePath({ DSH_HOME: '   ' }, '/home/user'), join('/home/user', '.dsh', 'storages', 'dsh-context', OVERVIEW_CACHE_FILE))
     assert.equal(identityKey(null), '?')
     assert.equal(identityKey(undefined), '?')
     assert.equal(identityKey(identityOf('/a', 2, 3)), '/a\u00002\u00003')
+    assert.equal(identityKey({ revision: 'seg:2' }), 'revision\u0000seg:2')
   })
 
   test('missing and malformed target shards read as empty', async () => {
@@ -339,14 +337,178 @@ describe('overviewCache', () => {
         if (id === 'badsize') return { sizeBytes: 'big', location: { path: '/logs/ok' } }
         if (id === 'empty-path') return { sizeBytes: 5, location: { path: '' } }
         if (id === 'nofile') return { sizeBytes: 5, location: { path: '/logs/missing' } }
+        if (id === 'sqlite') return { formatStatus: 'current', eventCount: 5, revision: 'seg:5' }
+        if (id === 'event-count-revision') return { eventCount: 0, revision: 'seg:0' }
+        if (id === 'size-revision') return { sizeBytes: 3, revision: 'seg:3' }
+        if (id === 'location-revision') return { location: {}, revision: 'seg:4' }
+        if (id === 'pending-jsonl') return { header: { id }, revision: 'memory:jsonl:1' }
+        if (id === 'pending-sqlite') return { header: { id }, revision: 'pending:0000' }
+        if (id === 'both') return { sizeBytes: 5, location: { path: '/logs/ok' }, revision: 'seg:5' }
+        if (id === 'empty-revision') return { revision: '' }
+        if (id === 'bad-revision') return { revision: 5 }
         return { sizeBytes: 5, location: { path: '/logs/ok' } }
       },
     }
-    const captured = await cache.capture(['ok', 'throws', 'junk', 'nopath', 'nosize', 'badsize', 'empty-path', 'nofile'], host)
+    const captured = await cache.capture(
+      [
+        'ok',
+        'throws',
+        'junk',
+        'nopath',
+        'nosize',
+        'badsize',
+        'empty-path',
+        'nofile',
+        'sqlite',
+        'event-count-revision',
+        'size-revision',
+        'location-revision',
+        'pending-jsonl',
+        'pending-sqlite',
+        'both',
+        'empty-revision',
+        'bad-revision',
+      ],
+      host,
+    )
     assert.deepEqual(captured.get('ok'), { path: '/logs/ok', sizeBytes: 5, mtimeMs: 42 })
-    for (const id of ['throws', 'junk', 'nopath', 'nosize', 'badsize', 'empty-path', 'nofile']) assert.equal(captured.get(id), null, id)
+    assert.deepEqual(captured.get('sqlite'), { revision: 'seg:5' })
+    assert.deepEqual(captured.get('event-count-revision'), { revision: 'seg:0' })
+    assert.deepEqual(captured.get('size-revision'), { revision: 'seg:3' })
+    assert.deepEqual(captured.get('location-revision'), { revision: 'seg:4' })
+    assert.deepEqual(captured.get('both'), { path: '/logs/ok', sizeBytes: 5, mtimeMs: 42 })
+    for (const id of ['throws', 'junk', 'nopath', 'nosize', 'badsize', 'empty-path', 'nofile', 'pending-jsonl', 'pending-sqlite', 'empty-revision', 'bad-revision'])
+      assert.equal(captured.get(id), null, id)
     assert.equal((await cache.capture(['ok'], {})).get('ok'), null)
     assert.equal((await cache.capture([], host)).size, 0)
+  })
+
+  test('listed persistence snapshots revalidate identities across backend and path changes', async () => {
+    const fs = fakeFs()
+    const cache = createOverviewCache({ path: PATH, fs })
+    storeSessions(fs, PATH, [
+      savedRecord('same', identityOf('/logs/same', 10, 100)),
+      savedRecord('moved', identityOf('/logs/moved-old', 10, 100)),
+      savedRecord('gone', identityOf('/logs/gone', 10, 100)),
+    ])
+    fs.stats.set('/logs/same', { size: 10, mtimeMs: 100 })
+    fs.stats.set('/logs/moved-old', { size: 10, mtimeMs: 100 })
+    fs.stats.set('/logs/moved-new', { size: 20, mtimeMs: 200 })
+    fs.stats.set('/logs/gone', { size: 10, mtimeMs: 100 })
+    const snapshots = [
+      'junk',
+      { header: { id: '' } },
+      { header: { id: 'same' }, formatStatus: 'current', revision: 'same:1', sizeBytes: 10, location: { path: '/logs/same' } },
+      { header: { id: 'moved' }, formatStatus: 'current', revision: 'moved:2', sizeBytes: 20, location: { path: '/logs/moved-new' } },
+      { header: { id: 'new' }, formatStatus: 'current', eventCount: 0, revision: 'new:0' },
+    ]
+    const host = { list: async (): Promise<unknown> => snapshots }
+    const loaded = await cache.load(new Set(['same', 'moved', 'gone']), undefined, host)
+    assert.deepEqual([...loaded.sessions.keys()], ['same'])
+    assert.deepEqual([...loaded.rebuild].sort(), ['gone', 'moved'])
+    assert.deepEqual(loaded.identities.get('same'), identityOf('/logs/same', 10, 100))
+    assert.deepEqual(loaded.identities.get('moved'), identityOf('/logs/moved-new', 20, 200))
+    assert.equal(loaded.identities.get('gone'), null)
+    const probed = await cache.probe(new Set(['same', 'moved']), host)
+    assert.deepEqual([...probed.warm], ['same'])
+    assert.deepEqual([...probed.rebuild], ['moved'])
+    const refreshed = await cache.refresh(
+      new Set(['same', 'moved', 'gone', 'new']),
+      new Map<string, DurableIdentity | null>([
+        ['same', identityOf('/logs/same', 10, 100)],
+        ['moved', identityOf('/logs/moved-old', 10, 100)],
+        ['gone', identityOf('/logs/gone', 10, 100)],
+        ['new', null],
+      ]),
+      host,
+    )
+    assert.deepEqual(refreshed.identities.get('same'), identityOf('/logs/same', 10, 100))
+    assert.deepEqual(refreshed.identities.get('moved'), identityOf('/logs/moved-new', 20, 200))
+    assert.equal(refreshed.identities.get('gone'), null)
+    assert.deepEqual(refreshed.identities.get('new'), { revision: 'new:0' })
+    assert.deepEqual([...refreshed.changed].sort(), ['gone', 'moved', 'new'])
+    const unchanged = await cache.refresh(new Set(['same']), new Map([['same', identityOf('/logs/same', 10, 100)]]), host)
+    assert.equal(unchanged.changed.size, 0)
+    const fallback = await cache.load(new Set(['same']), undefined, {
+      list: async () => {
+        throw new Error('list failed')
+      },
+      stat: async () => ({ formatStatus: 'current', eventCount: 1, revision: 'sqlite:9' }),
+    })
+    assert.deepEqual(fallback.identities.get('same'), { revision: 'sqlite:9' })
+    assert.deepEqual([...fallback.rebuild], ['same'])
+    const notList = await cache.load(new Set(['same']), undefined, { list: async () => 'nope' })
+    assert.deepEqual([...notList.sessions.keys()], ['same'])
+  })
+
+  test('revision identities validate against a fresh persistence stat and refresh', async () => {
+    const fs = fakeFs()
+    const cache = createOverviewCache({ path: PATH, fs, statConcurrency: 2 })
+    storeSessions(fs, PATH, [
+      { session: sessionOf('same'), identity: { revision: 'seg:2' } },
+      { session: sessionOf('changed'), identity: { revision: 'seg:1' } },
+      { session: sessionOf('missing'), identity: { revision: 'seg:1' } },
+      { session: sessionOf('legacy-null'), identity: null },
+    ])
+    const revisions: Record<string, string> = { same: 'seg:2', changed: 'seg:2', 'legacy-null': 'seg:0' }
+    const host = {
+      stat: async (id: string): Promise<unknown> => {
+        if (id === 'missing') throw new Error('gone')
+        return { formatStatus: 'current', eventCount: 1, revision: revisions[id] }
+      },
+    }
+    const cold = await cache.load(new Set(['same', 'changed', 'missing']))
+    assert.deepEqual([...cold.sessions.keys()], [])
+    assert.deepEqual([...cold.rebuild].sort(), ['changed', 'missing', 'same'])
+    assert.equal(cold.identities.get('same'), null, 'a revision needs the stat host to validate')
+    const loaded = await cache.load(new Set(['same', 'changed', 'missing', 'legacy-null']), undefined, host)
+    assert.deepEqual([...loaded.sessions.keys()], ['same'])
+    assert.deepEqual([...loaded.rebuild].sort(), ['changed', 'legacy-null', 'missing'])
+    assert.deepEqual(loaded.identities.get('changed'), { revision: 'seg:2' })
+    assert.equal(loaded.identities.get('missing'), null)
+    assert.deepEqual(loaded.identities.get('legacy-null'), { revision: 'seg:0' })
+    const probed = await cache.probe(new Set(['same', 'changed']), host)
+    assert.deepEqual([...probed.warm], ['same'])
+    assert.deepEqual([...probed.rebuild], ['changed'])
+    const refreshed = await cache.refresh(
+      new Set(['same', 'changed', 'missing', 'legacy-null', 'null-unavailable']),
+      new Map<string, DurableIdentity | null>([
+        ['same', { revision: 'seg:2' }],
+        ['changed', { revision: 'seg:1' }],
+        ['missing', { revision: 'seg:1' }],
+        ['legacy-null', null],
+        ['null-unavailable', null],
+        ['absent', { revision: 'seg:1' }],
+      ]),
+      host,
+    )
+    assert.deepEqual(refreshed.identities.get('same'), { revision: 'seg:2' })
+    assert.deepEqual(refreshed.identities.get('changed'), { revision: 'seg:2' })
+    assert.equal(refreshed.identities.get('missing'), null)
+    assert.deepEqual(refreshed.identities.get('legacy-null'), { revision: 'seg:0' })
+    assert.equal(refreshed.identities.has('null-unavailable'), false)
+    assert.equal(refreshed.identities.has('absent'), false)
+    assert.deepEqual([...refreshed.changed].sort(), ['changed', 'legacy-null', 'missing'])
+    const unvalidated = await cache.refresh(
+      new Set(['same', 'legacy-null']),
+      new Map<string, DurableIdentity | null>([
+        ['same', { revision: 'seg:2' }],
+        ['legacy-null', null],
+      ]),
+    )
+    assert.equal(unvalidated.identities.get('same'), null)
+    assert.equal(unvalidated.identities.has('legacy-null'), false)
+    assert.deepEqual([...unvalidated.changed], ['same'])
+  })
+
+  test('revision identities stay warm only for complete fold versions', async () => {
+    const fs = fakeFs()
+    const cache = createOverviewCache({ path: PATH, fs })
+    storeSessions(fs, PATH, [{ session: sessionOf('old'), identity: { revision: 'seg:1' }, versions: { timeline: -1, activity: -1, config: 'old' } }])
+    const host = { stat: async (): Promise<unknown> => ({ revision: 'seg:1' }) }
+    const loaded = await cache.load(new Set(['old']), undefined, host)
+    assert.equal(loaded.sessions.size, 0)
+    assert.deepEqual([...loaded.rebuild], ['old'])
   })
 
   test('save writes only canonical records and loading shares validated object graphs', async () => {
@@ -380,8 +542,20 @@ describe('overviewCache', () => {
 
   test('hostile materialization, facts, identities, and versions never become warm', async () => {
     const fs = fakeFs()
-    const ids = ['bad-watermark', 'bad-facts', 'bad-activity', 'bad-versions', 'bad-version-null',
-      'bad-version-string', 'bad-version-activity', 'bad-version-config', 'bad-path', 'no-size', 'no-mtime', 'valid']
+    const ids = [
+      'bad-watermark',
+      'bad-facts',
+      'bad-activity',
+      'bad-versions',
+      'bad-version-null',
+      'bad-version-string',
+      'bad-version-activity',
+      'bad-version-config',
+      'bad-path',
+      'no-size',
+      'no-mtime',
+      'valid',
+    ]
     for (const id of ids) fs.stats.set(`/logs/${id}`, { size: 1, mtimeMs: 1 })
     const valid = sessionOf('valid')
     const records = ids.map(id => {
@@ -390,31 +564,40 @@ describe('overviewCache', () => {
       if (id === 'bad-watermark') materialization.asOfSeq = 'bad' as never
       if (id === 'bad-facts') materialization.facts.createdAt = 'bad' as never
       if (id === 'bad-activity') materialization.values.contextActivity = { days: { bad: { tokens: 'bad' } } }
-      const versions = id === 'bad-versions' ? { timeline: 1.5, activity: 1, config: 'bad' }
-        : id === 'bad-version-null' ? null
-          : id === 'bad-version-string' ? { timeline: '1', activity: 1, config: 'bad' }
-            : id === 'bad-version-activity' ? { timeline: 1, activity: 1.5, config: 'bad' }
-              : id === 'bad-version-config' ? { timeline: 1, activity: 1, config: 7 }
-                : overviewFoldVersions()
-      const identity = id === 'bad-path' ? { path: '', sizeBytes: 1, mtimeMs: 1 }
-        : id === 'no-size' ? { path: `/logs/${id}`, mtimeMs: 1 }
-          : id === 'no-mtime' ? { path: `/logs/${id}`, sizeBytes: 1 }
-            : identityOf(`/logs/${id}`, 1, 1)
+      const versions =
+        id === 'bad-versions'
+          ? { timeline: 1.5, activity: 1, config: 'bad' }
+          : id === 'bad-version-null'
+            ? null
+            : id === 'bad-version-string'
+              ? { timeline: '1', activity: 1, config: 'bad' }
+              : id === 'bad-version-activity'
+                ? { timeline: 1, activity: 1.5, config: 'bad' }
+                : id === 'bad-version-config'
+                  ? { timeline: 1, activity: 1, config: 7 }
+                  : overviewFoldVersions()
+      const identity =
+        id === 'bad-path'
+          ? { path: '', sizeBytes: 1, mtimeMs: 1 }
+          : id === 'no-size'
+            ? { path: `/logs/${id}`, mtimeMs: 1 }
+            : id === 'no-mtime'
+              ? { path: `/logs/${id}`, sizeBytes: 1 }
+              : identityOf(`/logs/${id}`, 1, 1)
       return { materialization, identity, versions }
     })
     const byShard = new Map<number, unknown[]>()
     for (const [index, record] of records.entries()) {
       const id = ids[index]
       const shard = shardOf(id)
-      byShard.set(shard, [...byShard.get(shard) ?? [], record])
+      byShard.set(shard, [...(byShard.get(shard) ?? []), record])
     }
     for (const [shard, sessions] of byShard) storeRaw(fs, join(PATH, `shard-${String(shard).padStart(2, '0')}.json`), sessions)
     const cache = createOverviewCache({ path: PATH, fs })
     const loaded = await cache.load(new Set(ids))
     assert.deepEqual([...loaded.sessions.keys()], ['valid'])
     assert.equal(loaded.sessions.get('valid')?.materialization?.facts.id, valid.id)
-    assert.deepEqual([...loaded.rebuild].sort(), ['bad-version-activity', 'bad-version-config', 'bad-version-null',
-      'bad-version-string', 'bad-versions'].sort())
+    assert.deepEqual([...loaded.rebuild].sort(), ['bad-version-activity', 'bad-version-config', 'bad-version-null', 'bad-version-string', 'bad-versions'].sort())
   })
 
   test('flush serializes active and pending batches and dispose drains accepted records', async () => {
@@ -422,8 +605,12 @@ describe('overviewCache', () => {
     const writeFile = Reflect.get(fs, 'writeFile')
     let release!: () => void
     let entered!: () => void
-    const waiting = new Promise<void>((resolve) => { entered = resolve })
-    const gate = new Promise<void>((resolve) => { release = resolve })
+    const waiting = new Promise<void>(resolve => {
+      entered = resolve
+    })
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
     let first = true
     fs.writeFile = async (path, data) => {
       if (first) {
@@ -458,7 +645,7 @@ describe('overviewCache', () => {
     assert.equal(await cache.save([{ session: cyclic, identity: null }]), false)
     assert.equal(await cache.save([savedRecord('valid')]), true)
     await cache.flush()
-    const loaded = await cache.load(new Set(['valid'] ), new Map([['valid', null]]))
+    const loaded = await cache.load(new Set(['valid']), new Map([['valid', null]]))
     assert.deepEqual([...loaded.rebuild], ['valid'])
     assert.equal(await cache.save([{ session: cyclic, identity: null }]), false)
     void cache.dispose()
@@ -466,9 +653,24 @@ describe('overviewCache', () => {
 
   test('write failures stay best-effort and clean temporary files', async () => {
     for (const [label, configure] of [
-      ['mkdir', (fs: FakeFs) => { fs.failMkdir = true }],
-      ['write', (fs: FakeFs) => { fs.failWrite = true }],
-      ['rename', (fs: FakeFs) => { fs.failRename = true }],
+      [
+        'mkdir',
+        (fs: FakeFs) => {
+          fs.failMkdir = true
+        },
+      ],
+      [
+        'write',
+        (fs: FakeFs) => {
+          fs.failWrite = true
+        },
+      ],
+      [
+        'rename',
+        (fs: FakeFs) => {
+          fs.failRename = true
+        },
+      ],
     ] as const) {
       const fs = fakeFs()
       configure(fs)
@@ -528,7 +730,8 @@ describe('overviewCache', () => {
       await writeFile(logPath, 'a longer second line')
       const changed = await warm.load(new Set(['b']))
       assert.deepEqual([...changed.rebuild], ['b'])
-      assert.ok((changed.identities.get('b')?.sizeBytes ?? 0) > identity.sizeBytes)
+      const changedIdentity = changed.identities.get('b')
+      assert.ok(changedIdentity !== null && changedIdentity !== undefined && 'sizeBytes' in changedIdentity && changedIdentity.sizeBytes > identity.sizeBytes)
       void warm.dispose()
       const target = join(root, 'occupied')
       await mkdir(target, { recursive: true })

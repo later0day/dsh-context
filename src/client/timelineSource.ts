@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { ContextTimeline } from '../shared/types'
 import { noteCostPending } from './costRefresh'
-import { projectionOf, timelineOf, type SessionStandardProps } from './services'
 import { detailStoreOf, EMPTY_SNAP, type DetailState, type FactPart, type FactWindow } from './detailStore'
+import { projectionOf, timelineOf, type SessionStandardProps } from './services'
+import { useShadowWatch } from './shadowWatch'
+import { zeroUnreportedCacheReads } from './timelineMetric'
 
 export { DetailStore, detailBytesOf, detailStoreOf, resetTimelineDetailStores, EMPTY_SNAP } from './detailStore'
 export type { DetailState, FactPart, FactWindow } from './detailStore'
@@ -23,20 +25,20 @@ const noopRetry = (): void => {}
 const noopEnsurePart = (): void => {}
 const noopEnsureHistory = noopEnsurePart
 
+function withZeroedCacheReads(data: ContextTimeline): ContextTimeline {
+  const zeroed = zeroUnreportedCacheReads(data.requests)
+  return zeroed === data.requests ? data : { ...data, requests: zeroed }
+}
+
 export function useTimelineSource(props: SessionStandardProps): TimelineSource {
   const head = projectionOf(props, 'contextTimeline', timelineOf)
   const sessionId = typeof props.sessionId === 'string' ? props.sessionId : ''
+  useShadowWatch(sessionId, 'detail')
   const headRev = head !== null && typeof head.detailRev === 'number' ? head.detailRev : null
   const slim = headRev !== null
   const cold = head === null
-  const store = useMemo(
-    () => (sessionId !== '' && (slim || cold) ? detailStoreOf(sessionId) : null),
-    [sessionId, slim, cold],
-  )
-  const snap = useSyncExternalStore(
-    store !== null ? store.subscribe : noopSubscribe,
-    store !== null ? store.getSnapshot : () => EMPTY_SNAP,
-  )
+  const store = useMemo(() => (sessionId !== '' && (slim || cold) ? detailStoreOf(sessionId) : null), [sessionId, slim, cold])
+  const snap = useSyncExternalStore(store !== null ? store.subscribe : noopSubscribe, store !== null ? store.getSnapshot : () => EMPTY_SNAP)
   useEffect(() => {
     if (store !== null) store.request(headRev ?? 0)
   }, [store, headRev])
@@ -52,7 +54,7 @@ export function useTimelineSource(props: SessionStandardProps): TimelineSource {
     const ensureHistory = store !== null ? store.ensureHistory : noopEnsureHistory
     if (head !== null && !slim) {
       noteCostPending(head.costRead)
-      return { data: head, detailState: 'legacy', retryDetail: noopRetry, ensurePart: noopEnsurePart, ensureHistory: noopEnsureHistory }
+      return { data: withZeroedCacheReads(head), detailState: 'legacy', retryDetail: noopRetry, ensurePart: noopEnsurePart, ensureHistory: noopEnsureHistory }
     }
     const base = head ?? detail?.head ?? null
     if (base === null) {
@@ -72,6 +74,7 @@ export function useTimelineSource(props: SessionStandardProps): TimelineSource {
       nodes: detail.nodes,
       droppedNodes: detail.droppedNodes,
       archive: detail.archive,
+      ...(detail.systemArchive !== undefined ? { systemArchive: detail.systemArchive } : {}),
       ...(detail.surfaceFloor !== undefined ? { surfaceFloor: detail.surfaceFloor } : {}),
       ...(detail.archiveFloor !== undefined ? { archiveFloor: detail.archiveFloor } : {}),
       ...(detail.fileOps !== undefined ? { fileOps: detail.fileOps } : {}),
@@ -81,6 +84,6 @@ export function useTimelineSource(props: SessionStandardProps): TimelineSource {
       ...(detail.commandStats !== undefined ? { commandStats: detail.commandStats } : {}),
       ...(detail.spans !== undefined ? { spans: detail.spans } : {}),
     }
-    return { data, detailState: 'ready', retryDetail: retry, ensurePart, ensureHistory }
+    return { data: withZeroedCacheReads(data), detailState: 'ready', retryDetail: retry, ensurePart, ensureHistory }
   }, [head, slim, store, snap])
 }

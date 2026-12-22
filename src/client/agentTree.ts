@@ -1,16 +1,11 @@
+import type { ContextBreakdown, ContextPressure, ContextTimeline, SessionCostRead, SessionCostUsage, TokenUsage } from '../shared/types'
 import type { PartsPart } from './categories'
-import type {
-  ContextBreakdown, ContextPressure, ContextTimeline, SessionCostRead, SessionCostUsage, TokenUsage,
-} from '../shared/types'
 import { mergeCostUsage } from './cost'
 import { headlineOf, occupancyPercent, type Headline } from './headline'
 import { asRecord, contextBreakdownOf, contextPressureOf, numOf, timelineOf, tokenUsageOf, activeMsOf } from './services'
 
 export interface SessionsFaceLike {
-  list?: {
-    getSnapshot(): unknown
-    subscribe(fn: () => void): () => void
-  }
+  list?: { getSnapshot(): unknown; subscribe(fn: () => void): () => void }
   refreshSubagents?(parentSessionId: string): Promise<unknown>
 }
 
@@ -36,6 +31,7 @@ interface AgentStats {
   billed: number | null
   costUsage: SessionCostUsage | null
   costRead?: SessionCostRead | null
+  detailRev?: number
   durationMs: number | null
   identity: AgentIdentity | null
   model?: string
@@ -48,6 +44,7 @@ export interface AgentSelfStats {
   requests: number
   costUsage?: SessionCostUsage | null
   costRead?: SessionCostRead | null
+  detailRev?: number
   durationMs?: number | null
 }
 
@@ -109,12 +106,8 @@ export function modelLabelOf(model: string | undefined, effort: string | undefin
   return effort === undefined ? model : `${model} (${effort})`
 }
 
-export function providerModelLabelOf(
-  provider: string | undefined,
-  model: string | undefined,
-  effort: string | undefined,
-): string {
-  const label = modelLabelOf(model || undefined, effort)
+export function providerModelLabelOf(provider: string | undefined, model: string | undefined, effort: string | undefined): string {
+  const label = modelLabelOf(model || undefined, effort ?? 'default')
   if (label === undefined) return provider ?? ''
   return provider ? `${provider} · ${label}` : label
 }
@@ -146,16 +139,11 @@ export function agentStatsOf(values: Record<string, unknown> | undefined): Agent
   const breakdown = contextBreakdownOf(values?.contextBreakdown)
   const usage = tokenUsageOf(values?.tokenUsage)
   let head: Headline | null = null
-  if (timeline !== null) {
-    head = headlineOf(timeline, pressure, breakdown)
-  } else if (pressure !== null) {
-    const tokens = typeof pressure.projectedTokens === 'number' ? pressure.projectedTokens
-      : typeof pressure.pressureTokens === 'number' ? pressure.pressureTokens
-        : null
+  if (timeline !== null) head = headlineOf(timeline, pressure, breakdown)
+  else if (pressure !== null) {
+    const tokens = typeof pressure.projectedTokens === 'number' ? pressure.projectedTokens : typeof pressure.pressureTokens === 'number' ? pressure.pressureTokens : null
     if (tokens !== null) {
-      const window = typeof pressure.contextWindow === 'number' && pressure.contextWindow > 0
-        ? pressure.contextWindow
-        : undefined
+      const window = typeof pressure.contextWindow === 'number' && pressure.contextWindow > 0 ? pressure.contextWindow : undefined
       head = { tokens, window, pct: window !== undefined ? occupancyPercent(tokens, window) : null, parts: [] }
     }
   }
@@ -165,6 +153,7 @@ export function agentStatsOf(values: Record<string, unknown> | undefined): Agent
     billed: billedOf(usage),
     costUsage: timeline?.cost ?? null,
     costRead: timeline?.costRead ?? null,
+    ...(timeline?.detailRev === undefined ? {} : { detailRev: timeline.detailRev }),
     durationMs: agentDurationOf(values?.subagentTiming),
     identity: agentIdentityOf(values?.subagent),
     ...(timeline !== null && typeof timeline.model === 'string' ? { model: timeline.model } : {}),
@@ -173,23 +162,17 @@ export function agentStatsOf(values: Record<string, unknown> | undefined): Agent
 }
 
 function billedOf(usage: TokenUsage | null): number | null {
-  return usage !== null
-    ? numOf(usage.uncachedInputTokens) + numOf(usage.outputTokens) + numOf(usage.cacheReadTokens) + numOf(usage.cacheWriteTokens)
-    : null
+  return usage !== null ? numOf(usage.uncachedInputTokens) + numOf(usage.outputTokens) + numOf(usage.cacheReadTokens) + numOf(usage.cacheWriteTokens) : null
 }
 
-export function agentSelfOf(
-  timeline: ContextTimeline,
-  pressure: ContextPressure | null,
-  breakdown: ContextBreakdown | null,
-  usage: TokenUsage | null,
-): AgentSelfStats {
+export function agentSelfOf(timeline: ContextTimeline, pressure: ContextPressure | null, breakdown: ContextBreakdown | null, usage: TokenUsage | null): AgentSelfStats {
   return {
     head: headlineOf(timeline, pressure, breakdown),
     billed: billedOf(usage),
     requests: timeline.counts?.steps ?? timeline.requests.length,
     costUsage: timeline.cost ?? null,
     costRead: timeline.costRead ?? null,
+    ...(timeline.detailRev === undefined ? {} : { detailRev: timeline.detailRev }),
     durationMs: timeline.timing != null && timeline.timing.wallMs > 0 ? activeMsOf(timeline.timing) : null,
   }
 }
@@ -266,26 +249,14 @@ export function subagentListOf(snapshot: unknown, currentId: string | undefined)
   if (rows === null || currentId === undefined || currentId === '' || !rows.has(currentId)) return null
   return familyDescendantsOf(rows, currentId)
     .sort((a, b) => byAgentActivity(a.id, a.row, b.id, b.row))
-    .map(({ id, row }) => ({
-      id,
-      label: agentIdentityOf(row.projections?.subagent)?.label ?? row.title ?? row.displayTitle ?? id,
-      running: row.running,
-      updatedAt: row.updatedAt,
-    }))
+    .map(({ id, row }) => ({ id, label: agentIdentityOf(row.projections?.subagent)?.label ?? row.title ?? row.displayTitle ?? id, running: row.running, updatedAt: row.updatedAt }))
 }
 
-export function agentForestOf(
-  snapshot: unknown,
-  currentId: string | undefined,
-  self?: AgentSelfStats,
-  fetched?: ReadonlyMap<string, unknown>,
-): AgentForest | null {
+export function agentForestOf(snapshot: unknown, currentId: string | undefined, self?: AgentSelfStats, fetched?: ReadonlyMap<string, unknown>): AgentForest | null {
   const rows = familyRowsOf(snapshot, currentId)
   if (rows === null || currentId === undefined || currentId === '') return null
 
-  if (!rows.has(currentId)) {
-    rows.set(currentId, { running: false, blank: false, updatedAt: 0 })
-  }
+  if (!rows.has(currentId)) rows.set(currentId, { running: false, blank: false, updatedAt: 0 })
 
   let root = currentId
   const chain = new Set<string>([currentId])
@@ -321,9 +292,7 @@ export function agentForestOf(
     seen.add(id)
     const values = row.projections
     const fetchedHead = fetched !== undefined ? fetched.get(id) : undefined
-    const stats = agentStatsOf(fetchedHead !== undefined && values?.contextTimeline === undefined
-      ? { ...values, contextTimeline: fetchedHead }
-      : values)
+    const stats = agentStatsOf(fetchedHead !== undefined && values?.contextTimeline === undefined ? { ...values, contextTimeline: fetchedHead } : values)
     const identity = stats.identity
     if (id === currentId && self !== undefined) {
       stats.head = self.head ?? stats.head
@@ -331,6 +300,7 @@ export function agentForestOf(
       stats.requests = self.requests > 0 ? self.requests : stats.requests
       stats.costUsage = self.costUsage ?? stats.costUsage
       stats.costRead = self.costRead ?? stats.costRead
+      stats.detailRev = self.detailRev ?? stats.detailRev
       stats.durationMs = self.durationMs ?? stats.durationMs
     }
     const subagent = row.origin === 'subagent' || identity !== null
@@ -343,8 +313,7 @@ export function agentForestOf(
       family,
       isCurrent: id === currentId,
       running: row.running,
-      completed: !row.running
-        && (agentTurnCompletedOf(values?.subagentTiming) || (!subagent && stats.requests > 0)),
+      completed: !row.running && (agentTurnCompletedOf(values?.subagentTiming) || (!subagent && stats.requests > 0)),
       subagent,
       updatedAt: row.updatedAt,
     }
@@ -397,15 +366,9 @@ interface SubagentCostFold {
   costRead: SessionCostRead | null
 }
 
-export function subagentCostFoldOf(
-  snapshot: unknown,
-  currentId: string | undefined,
-  landed?: ReadonlyMap<string, ContextTimeline>,
-): SubagentCostFold {
+export function subagentCostFoldOf(snapshot: unknown, currentId: string | undefined, landed?: ReadonlyMap<string, ContextTimeline>): SubagentCostFold {
   const rows = familyRowsOf(snapshot)
-  if (rows === null || currentId === undefined || currentId === '') {
-    return { usage: null, cold: [], count: 0, costRead: null }
-  }
+  if (rows === null || currentId === undefined || currentId === '') return { usage: null, cold: [], count: 0, costRead: null }
   const descendants = familyDescendantsOf(rows, currentId)
   const parts: SessionCostUsage[] = []
   const cold: string[] = []
@@ -421,9 +384,7 @@ export function subagentCostFoldOf(
     if (values?.contextTimeline === undefined) {
       if (head === undefined) cold.push(kid.id)
       else timeline = head
-    } else {
-      timeline = timelineOf(values.contextTimeline)
-    }
+    } else timeline = timelineOf(values.contextTimeline)
     if (timeline?.cost !== undefined) parts.push(timeline.cost)
     const read = timeline?.costRead
     if (read !== undefined) {
@@ -436,14 +397,15 @@ export function subagentCostFoldOf(
       }
     }
   }
-  const costRead: SessionCostRead | null = sawRead || cold.length === 0
-    ? {
-      usd: usdAny ? usd : null,
-      ready: complete && cold.length === 0,
-      ...(reads.some(read => read.faces !== undefined) ? { faces: reads.flatMap(read => read.faces ?? []) } : {}),
-      ...(reads.some(read => read.misses !== undefined) ? { misses: reads.flatMap(read => read.misses ?? []) } : {}),
-    }
-    : null
+  const costRead: SessionCostRead | null =
+    sawRead || cold.length === 0
+      ? {
+          usd: usdAny ? usd : null,
+          ready: complete && cold.length === 0,
+          ...(reads.some(read => read.faces !== undefined) ? { faces: reads.flatMap(read => read.faces ?? []) } : {}),
+          ...(reads.some(read => read.misses !== undefined) ? { misses: reads.flatMap(read => read.misses ?? []) } : {}),
+        }
+      : null
   return { usage: parts.length > 0 ? mergeCostUsage(...parts) : null, cold, count: descendants.length, costRead }
 }
 
@@ -544,13 +506,7 @@ export function layoutForest(forest: AgentForest, stageWidth = 0, compact = fals
     }
     /* v8 ignore next 1 */
     if (forest.nodes.length > 0) emitBand([forest.nodes[0]], 0)
-    return {
-      width,
-      height: padY + (row - 1) * levelH + cardH + 24,
-      cardW: bandSlot - gutter,
-      points,
-      links: linksOf(forest, points, cardH),
-    }
+    return { width, height: padY + (row - 1) * levelH + cardH + 24, cardW: bandSlot - gutter, points, links: linksOf(forest, points, cardH) }
   }
 
   const slot = stageWidth > 0 && leafSlots > 1 ? Math.min(slotMax, stageWidth / leafSlots) : slotMax
@@ -562,13 +518,7 @@ export function layoutForest(forest: AgentForest, stageWidth = 0, compact = fals
     depth: node.depth,
   }))
   const maxDepth = points.reduce((max, p) => Math.max(max, p.depth), 0)
-  return {
-    width: leafSlots * slot,
-    height: padY + maxDepth * levelH + cardH + 24,
-    cardW: slot - gutter,
-    points,
-    links: linksOf(forest, points, cardH),
-  }
+  return { width: leafSlots * slot, height: padY + maxDepth * levelH + cardH + 24, cardW: slot - gutter, points, links: linksOf(forest, points, cardH) }
 }
 
 export function familyHue(index: number): string {
@@ -609,9 +559,7 @@ export function neighborhoodOf(forest: AgentForest, id: string | null): Set<stri
     if (n.id === id) {
       found = true
       if (n.parentId !== undefined) related.add(n.parentId)
-    } else if (n.parentId === id) {
-      related.add(n.id)
-    }
+    } else if (n.parentId === id) related.add(n.id)
   }
   return found ? related : null
 }
@@ -622,15 +570,13 @@ export function runningOnlyForestOf(forest: AgentForest): AgentForest {
   const keepChainOf = (id: string | undefined): void => {
     for (let cur = id; cur !== undefined && !keep.has(cur); cur = parentOf.get(cur)) keep.add(cur)
   }
-  for (const node of forest.nodes) {
-    if (node.running) keepChainOf(node.id)
-  }
+  for (const node of forest.nodes) if (node.running) keepChainOf(node.id)
   keepChainOf(forest.nodes.find(node => node.isCurrent)?.id)
-  return {
-    nodes: forest.nodes.filter(node => keep.has(node.id)),
-    edges: forest.edges.filter(edge => keep.has(edge.from) && keep.has(edge.to)),
-    solo: forest.solo,
-  }
+  return { nodes: forest.nodes.filter(node => keep.has(node.id)), edges: forest.edges.filter(edge => keep.has(edge.from) && keep.has(edge.to)), solo: forest.solo }
+}
+
+export function runningOnlyNodeIdsOf(forest: AgentForest | null): ReadonlySet<string> {
+  return new Set(forest === null ? [] : runningOnlyForestOf(forest).nodes.map(node => node.id))
 }
 
 interface BarSeg {
@@ -665,9 +611,7 @@ export function barSegments(parts: PartsPart[], pct: number | null, fallbackColo
     segs.push({ key: 'fill', color: fallbackColor, share: occ, free: false })
     acc = occ
   }
-  if (pct !== null && acc < 1) {
-    segs.push({ key: 'free', color: '', share: 1 - acc, free: true })
-  }
+  if (pct !== null && acc < 1) segs.push({ key: 'free', color: '', share: 1 - acc, free: true })
   return segs
 }
 

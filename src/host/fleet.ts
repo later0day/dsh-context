@@ -12,8 +12,8 @@ import type {
   FleetSummaryMember,
 } from '../shared/types'
 import { type ColdReadGate, makeColdReadGate } from './coldRead'
-import { failure, leaseOf, mountPostRoute, observeOf, readBody, reply, revisionOf } from './postRoute'
 import { makeFoldCache, type FoldCache } from './foldCache'
+import { failure, leaseOf, mountPostRoute, observeOf, readBody, reply, revisionOf } from './postRoute'
 import { asRecord } from './record'
 import { serviceIdentityOf } from './serviceIdentity'
 
@@ -142,16 +142,12 @@ function messageOf(seq: number, time: number, data: Record<string, unknown>, max
     message = { seq, time, kind: kind === 'agent-message' ? 'relay' : 'mailbox', text }
     const from = kind === 'agent-message' ? source?.senderSessionId : source?.senderId
     if (typeof from === 'string' && from !== '') message.from = from
-    const fromName = typeof source?.senderName === 'string' && source.senderName !== ''
-      ? source.senderName
-      : framed?.[1]
+    const fromName = typeof source?.senderName === 'string' && source.senderName !== '' ? source.senderName : framed?.[1]
     if (fromName !== undefined && fromName !== '') message.fromName = fromName
   } else if (kind === 'subagent-settled') {
     const summary = typeof source?.summary === 'string' ? source.summary.trim() : ''
     const content = textOfContent(data.content).trim()
-    const text = summary !== '' && !content.startsWith(summary)
-      ? summary
-      : content !== '' ? content : summary
+    const text = summary !== '' && !content.startsWith(summary) ? summary : content !== '' ? content : summary
     if (text.trim() === '') return null
     message = { seq, time, kind: 'settled', text }
     const from = source?.senderSessionId
@@ -193,26 +189,14 @@ function delegationOf(seq: number, data: Record<string, unknown>): FleetDelegati
   const mode = data.mode
   if (mode !== 'one-shot' && mode !== 'continuable' && mode !== 'external' && mode !== 'unknown') return null
   if (mode === 'continuable' && (typeof data.label !== 'string' || data.label === '')) return null
-  return {
-    seq,
-    time: data.childCreatedAt,
-    to: data.childId,
-    mode,
-    ...(typeof data.label === 'string' && data.label !== '' ? { label: data.label } : {}),
-  }
+  return { seq, time: data.childCreatedAt, to: data.childId, mode, ...(typeof data.label === 'string' && data.label !== '' ? { label: data.label } : {}) }
 }
 
 function teamDelegationOf(seq: number, time: number, data: Record<string, unknown>): FleetDelegation | null {
   const member = asRecord(data.member)
   if (member === null || member.phase !== 'active') return null
   if (typeof member.id !== 'string' || member.id === '' || member.id === data.teamId) return null
-  return {
-    seq,
-    time,
-    to: member.id,
-    mode: 'continuable',
-    ...(typeof member.description === 'string' && member.description !== '' ? { label: member.description } : {}),
-  }
+  return { seq, time, to: member.id, mode: 'continuable', ...(typeof member.description === 'string' && member.description !== '' ? { label: member.description } : {}) }
 }
 
 type FleetDetailMode = 'preview' | 'history' | 'full'
@@ -226,16 +210,9 @@ interface FleetCaps {
 
 function capsOf(mode: FleetDetailMode): FleetCaps {
   if (mode === 'full') {
-    return {
-      promptMax: Number.POSITIVE_INFINITY,
-      replyMax: Number.POSITIVE_INFINITY,
-      messageMax: Number.POSITIVE_INFINITY,
-      listMax: Number.POSITIVE_INFINITY,
-    }
+    return { promptMax: Number.POSITIVE_INFINITY, replyMax: Number.POSITIVE_INFINITY, messageMax: Number.POSITIVE_INFINITY, listMax: Number.POSITIVE_INFINITY }
   }
-  if (mode === 'history') {
-    return { promptMax: PROMPT_TEXT_MAX, replyMax: REPLY_TEXT_MAX, messageMax: MESSAGE_TEXT_MAX, listMax: Number.POSITIVE_INFINITY }
-  }
+  if (mode === 'history') return { promptMax: PROMPT_TEXT_MAX, replyMax: REPLY_TEXT_MAX, messageMax: MESSAGE_TEXT_MAX, listMax: Number.POSITIVE_INFINITY }
   return { promptMax: PROMPT_TEXT_MAX, replyMax: REPLY_TEXT_MAX, messageMax: MESSAGE_TEXT_MAX, listMax: MESSAGES_MAX }
 }
 
@@ -264,11 +241,7 @@ class FleetFold {
     if (delegation === null) return
     const name = typeof data.name === 'string' && data.name !== '' ? data.name : undefined
     const fact = this.memberFactOf(delegation.to, name, delegation.time)
-    this.catalogFacts.set(fact.id, {
-      ...fact,
-      mode: delegation.mode,
-      ...(delegation.label !== undefined ? { label: delegation.label } : {}),
-    })
+    this.catalogFacts.set(fact.id, { ...fact, mode: delegation.mode, ...(delegation.label !== undefined ? { label: delegation.label } : {}) })
   }
 
   private teamMemberOf(data: Record<string, unknown>, time: number): void {
@@ -278,12 +251,7 @@ class FleetFold {
     const fact = this.memberFactOf(member.id, name, time)
     const description = typeof member.description === 'string' && member.description !== '' ? member.description : undefined
     const phase = typeof member.phase === 'string' && member.phase !== '' ? member.phase : undefined
-    this.teamFacts.set(fact.id, {
-      ...fact,
-      mode: 'continuable',
-      ...(description === undefined ? {} : { description }),
-      ...(phase === undefined ? {} : { phase }),
-    })
+    this.teamFacts.set(fact.id, { ...fact, mode: 'continuable', ...(description === undefined ? {} : { description }), ...(phase === undefined ? {} : { phase }) })
   }
 
   members(): FleetSummaryMember[] {
@@ -300,8 +268,8 @@ class FleetFold {
   bytes(): number {
     let total = 0
     for (const message of this.messages) {
-      total += message.text.length + (message.report?.length ?? 0) + (message.summary?.length ?? 0)
-        + (message.structured?.length ?? 0) + (message.diagnostic?.length ?? 0) + (message.fromName?.length ?? 0)
+      total +=
+        message.text.length + (message.report?.length ?? 0) + (message.summary?.length ?? 0) + (message.structured?.length ?? 0) + (message.diagnostic?.length ?? 0) + (message.fromName?.length ?? 0)
     }
     total += this.initialPrompt?.length ?? 0
     total += this.lastReply?.text.length ?? 0
@@ -441,17 +409,10 @@ function inheritedOf(observation: ObservationLike | null): number {
   return typeof count === 'number' && Number.isFinite(count) ? Math.max(0, count) : 0
 }
 
-function reusable(
-  entry: FoldEntry,
-  live: boolean,
-  revision: string | undefined,
-  persistence: unknown,
-  events: readonly unknown[],
-  cursor: number,
-): boolean {
+function reusable(entry: FoldEntry, live: boolean, revision: string | undefined, persistence: unknown, events: readonly unknown[], cursor: number): boolean {
   if (live) {
     if (!entry.live || events.length < entry.count) return false
-    return entry.count === 0 || ((events[entry.count - 1] as { seq?: unknown } | null)?.seq === entry.cursor)
+    return entry.count === 0 || (events[entry.count - 1] as { seq?: unknown } | null)?.seq === entry.cursor
   }
   return !entry.live && entry.revision === revision && entry.persistence === persistence && entry.cursor <= cursor
 }
@@ -477,15 +438,7 @@ function foldOf(
   const fold = new FleetFold(capsOf('preview'))
   fold.apply(events, inheritedEventCount)
   if (!live && revision === undefined) return fold
-  cache.set(sessionId, {
-    live,
-    ...(revision !== undefined ? { revision } : {}),
-    ...(persistence === undefined ? {} : { persistence }),
-    cursor,
-    count: events.length,
-    inheritedEventCount,
-    fold,
-  })
+  cache.set(sessionId, { live, ...(revision !== undefined ? { revision } : {}), ...(persistence === undefined ? {} : { persistence }), cursor, count: events.length, inheritedEventCount, fold })
   return fold
 }
 
@@ -551,25 +504,23 @@ export interface FleetRouteOptions {
   idleSweepMs?: number
 }
 
-export function watchFleetChannel(
-  ctx: Context,
-  coldReads: ColdReadGate = makeColdReadGate(),
-  options: FleetRouteOptions = {},
-): void {
+export function watchFleetChannel(ctx: Context, coldReads: ColdReadGate = makeColdReadGate(), options: FleetRouteOptions = {}): void {
   const counts = new Map<string, CountBucket>()
   const cache = makeFoldCache<FoldEntry>(ctx, {
     maxEntries: FOLD_CACHE_MAX,
     maxBytes: FOLD_BYTES_MAX,
     bytesOf: entry => entry.fold.bytes(),
     idleMs: options.idleSweepMs,
-    onSweep: () => { counts.clear() },
+    onSweep: () => {
+      counts.clear()
+    },
   })
   mountPostRoute({
     ctx,
     deps: ['connection'],
     path: FLEET_ROUTE,
     label: 'dsh-context: fleet route',
-    handler: (c) => {
+    handler: c => {
       const persistence = serviceIdentityOf(c.get('sessionPersistence'))
       const sessions = c.get('sessions') as { get(id: string): unknown } | undefined
       const liveCreatedAtOf = (rootId: string): number | undefined => {
@@ -584,7 +535,7 @@ export function watchFleetChannel(
         const observe = observeOf(ctx)
         if (observe === undefined) return reply({ ok: true, value: null })
         const value = await coldReads.admit(async () => {
-          const observation = await observe(sessionId, { projectionMode: 'none' }) as ObservationLike | null
+          const observation = (await observe(sessionId, { projectionMode: 'none' })) as ObservationLike | null
           const events = observation?.events
           if (!Array.isArray(events)) return null
           const release = leaseOf(observation)
@@ -615,15 +566,13 @@ export function watchFleetChannel(
       }
       const serveBatch = async (request: FleetBatchRequest): Promise<Response> => {
         const observe = observeOf(ctx)
-        if (observe === undefined) {
-          return reply({ ok: true, value: { rows: {}, missing: request.ids, total: request.ids.length } })
-        }
+        if (observe === undefined) return reply({ ok: true, value: { rows: {}, missing: request.ids, total: request.ids.length } })
         const rows: Record<string, FleetDetail> = {}
         const missing: string[] = []
         const admitted = await coldReads.admit(async () => {
           for (const id of request.ids) {
             try {
-              const observation = await observe(id, { projectionMode: 'none' }) as ObservationLike | null
+              const observation = (await observe(id, { projectionMode: 'none' })) as ObservationLike | null
               const events = observation?.events
               if (!Array.isArray(events)) {
                 missing.push(id)
@@ -648,9 +597,7 @@ export function watchFleetChannel(
           }
           return true
         })
-        const value: FleetBatchValue = admitted === true
-          ? { rows, missing, total: request.ids.length }
-          : { rows: {}, missing: request.ids, total: request.ids.length }
+        const value: FleetBatchValue = admitted === true ? { rows, missing, total: request.ids.length } : { rows: {}, missing: request.ids, total: request.ids.length }
         const rootId = request.rootId
         const bucket = rootId === undefined ? undefined : counts.get(rootId)
         if (rootId !== undefined && bucket !== undefined) {
@@ -678,15 +625,13 @@ export function watchFleetChannel(
         }
         const sessionId = record?.sessionId
         const mode = detailModeOf(body)
-        if (typeof sessionId !== 'string' || sessionId === '') {
-          return failure('dsh-context/bad-request', 'missing sessionId')
-        }
+        if (typeof sessionId !== 'string' || sessionId === '') return failure('dsh-context/bad-request', 'missing sessionId')
         try {
           if (record?.summary === true) return await serveSummary(sessionId)
           const observe = observeOf(ctx)
           if (observe === undefined) return reply({ ok: true, value: null })
           const value = await coldReads.admit(async () => {
-            const observation = await observe(sessionId, { projectionMode: 'none' }) as ObservationLike | null
+            const observation = (await observe(sessionId, { projectionMode: 'none' })) as ObservationLike | null
             const events = observation?.events
             if (!Array.isArray(events)) return null
             const inheritedEventCount = inheritedOf(observation)
@@ -694,16 +639,7 @@ export function watchFleetChannel(
             try {
               if (mode !== 'preview') return fleetDetailOfEvents(events, mode, inheritedEventCount)
               const isLive = observation?.source === 'live'
-              return foldOf(
-                cache,
-                sessionId,
-                events,
-                isLive,
-                isLive ? undefined : revisionOf(observation),
-                persistence,
-                cursorOfEvents(events),
-                inheritedEventCount,
-              ).serve()
+              return foldOf(cache, sessionId, events, isLive, isLive ? undefined : revisionOf(observation), persistence, cursorOfEvents(events), inheritedEventCount).serve()
             } finally {
               release()
             }

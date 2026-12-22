@@ -1,7 +1,7 @@
 import { createElement as h, type ReactElement } from 'react'
-import type { ContextTimelineDetail } from '../../../src/shared/types'
 import { useTimelineSource } from '../../../src/client/timelineSource'
-import { jsonReply, stubFetch } from './fetch'
+import type { ContextTimelineDetail } from '../../../src/shared/types'
+import { isWatchUrl, jsonReply, stubFetch } from './fetch'
 
 export function detail(rev: number, over: Record<string, unknown> = {}): ContextTimelineDetail {
   return {
@@ -28,21 +28,44 @@ export function slimHead(rev: number, over: Record<string, unknown> = {}): Recor
 }
 
 export function stubDetailFetch(behavior: () => { status?: number; body?: unknown }): void {
-  stubFetch(() => {
+  stubFetch(call => {
+    if (isWatchUrl(call.url)) return jsonReply({ ok: true, value: null })
     const outcome = behavior()
     return jsonReply(outcome.body, outcome.status ?? 200)
   })
 }
 
-export function DetailProbe(props: {
-  sessionId?: string
-  value?: unknown
-  useProjection?: (key: string) => unknown
-}): ReactElement {
+export function DetailProbe(props: { sessionId?: string; value?: unknown; useProjection?: (key: string) => unknown }): ReactElement {
   const useProjection = props.useProjection ?? ((key: string) => (key === 'contextTimeline' ? props.value : undefined))
   const source = useTimelineSource({ sessionId: props.sessionId, useProjection })
   const data = source.data
-  return h('div', null, h('span', { 'data-k': 'state' }, source.detailState), h('span', { 'data-k': 'steps' }, data === null ? 'null' : String(data.requests.length)), h('span', { 'data-k': 'turns' }, String(data?.counts?.turns ?? 'x')), h('span', { 'data-k': 'rev' }, String(data?.detailRev ?? 'x')), h('span', { 'data-k': 'floors' }, `${String(data?.surfaceFloor ?? 'x')}/${String(data?.archiveFloor ?? 'x')}`), h('span', { 'data-k': 'ops' }, String(data?.fileOps?.length ?? 'x')), h('span', { 'data-k': 'spans' }, String(data?.spans?.length ?? 'x')), h('span', { 'data-k': 'model' }, data?.model ?? 'x'), h('span', { 'data-k': 'cost' }, String(data?.costRead?.usd ?? 'x')), h('span', { 'data-k': 'cmds' }, String(data?.commands?.length ?? 'x')), h('button', { 'data-k': 'retry', onClick: source.retryDetail }, 'retry'), h('button', { 'data-k': 'part', onClick: () => { source.ensurePart('nodes') } }, 'part'))
+  const cacheReads = data === null ? 'x' : data.requests.map(req => String(req.cacheRead ?? 'x')).join(',')
+  return h(
+    'div',
+    null,
+    h('span', { 'data-k': 'state' }, source.detailState),
+    h('span', { 'data-k': 'steps' }, data === null ? 'null' : String(data.requests.length)),
+    h('span', { 'data-k': 'cache' }, cacheReads),
+    h('span', { 'data-k': 'turns' }, String(data?.counts?.turns ?? 'x')),
+    h('span', { 'data-k': 'rev' }, String(data?.detailRev ?? 'x')),
+    h('span', { 'data-k': 'floors' }, `${String(data?.surfaceFloor ?? 'x')}/${String(data?.archiveFloor ?? 'x')}`),
+    h('span', { 'data-k': 'ops' }, String(data?.fileOps?.length ?? 'x')),
+    h('span', { 'data-k': 'spans' }, String(data?.spans?.length ?? 'x')),
+    h('span', { 'data-k': 'model' }, data?.model ?? 'x'),
+    h('span', { 'data-k': 'cost' }, String(data?.costRead?.usd ?? 'x')),
+    h('span', { 'data-k': 'cmds' }, String(data?.commands?.length ?? 'x')),
+    h('button', { 'data-k': 'retry', onClick: source.retryDetail }, 'retry'),
+    h(
+      'button',
+      {
+        'data-k': 'part',
+        onClick: () => {
+          source.ensurePart('nodes')
+        },
+      },
+      'part',
+    ),
+  )
 }
 
 export function probeRead(container: HTMLElement, key: string): string {

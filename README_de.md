@@ -17,7 +17,7 @@
 [`dsh-context`](https://www.npmjs.com/package/dsh-context) bietet umfassende Funktionen zur Verwaltung des gesamten Kontextlebenszyklus.
 - **Kontext-Einblicke-Seite** — die sitzungsübergreifende Übersicht als eigenes Seitenleisten-Panel (neben Plugins und Automatisierungsaufgaben): KPI-Leiste mit 7-Tage-Token-/Kosten-Diagramm, Aktivitäts-Heatmap, aggregiertem Zusammensetzungsring und filterbaren Sitzungskarten, die direkt in jede Sitzung springen.
 - **Kontext-Tab** — ein UI-Kontext-Dashboard für die Kontextstatistiken, Zusammensetzung, Zeitverläufe, Ereignisse, Nachrichten und Befehle von DeepSeek Harness.
-- **Flotten-Tab** — die eigene Seite der Agentenfamilie: der aktuelle Agent, seine Eltern und jeder Subagent als je eine Live-Karte.
+- **Flotten-Tab** — die eigene Seite der Agentenfamilie: hinzugefügter Kontext und Nutzung sowie der aktuelle Agent, seine Eltern und jeder Subagent als je eine Live-Karte.
 - **Kontext-Panel** — dasselbe Dashboard als Tab in der rechten Seitenleiste: Wähle auf der Leitfadenseite der Seitenleiste **Kontext**, und das Panel öffnet sich neben dem Chat, inklusive Agentennetzwerk.
 - **`/context`-Befehl** — der Slash-Befehl zeigt das Kontextmodell für die aktuelle Kontextzusammensetzung und die jüngste Kontextentwicklung.
 
@@ -77,7 +77,7 @@ Fünf Oberflächen, eine Geschichte — was dein Agent mit sich trägt, wie es d
 | --- | --- |
 | **Kontext-Einblicke-Seite** | Jede Sitzung auf einen Blick: Nutzung, Kosten, Cache-Treffer, tägliche Aktivität und Kontextprofile pro Sitzung — filterbar nach Bereich, Tag, Gruppe oder Suche, ein Klick zum Einspringen. |
 | **Kontext-Tab** | Das vollständige Dashboard: Statistiken, Zusammensetzung, Zeitverlauf pro Anfrage, Ereignisse, Dateiaktivität und Befehlsausführungen — in jeder Sitzung. |
-| **Flotten-Tab** | Das Agentennetzwerk: der aktuelle Agent, seine Eltern und jeder Subagent, live. |
+| **Flotten-Tab** | Hinzugefügter Kontext und Token-Nutzung, Agentennetzwerk, agentenübergreifende Zusammenarbeit, Aufgaben und Ereignisse. |
 | **`/context`-Befehl** | Ein zentriertes Modal mit derselben Zusammensetzung und demselben Kontextbrowser, ohne den Chat zu verlassen. |
 | **Einstellungen-Karte** | Benutzerbezogene Standards: Panel-Eintrag, Einblicke-Bereich, Zeitverlauf- und Sortierstandards sowie System-Prompt-Präfix/-Suffix um jede Sitzung. |
 
@@ -145,7 +145,7 @@ Ein sechsfarbiger gestapelter Balken gegen das volle Fenster des Modells (die be
 Ein gestapelter Balken pro Modellanfrage — feiner als pro Nachricht —, sodass du das Fenster Runde für Runde wachsen siehst:
 
 - **✨ Schritt-Kurzfassung** — drei Zeilen in Alltagssprache unter dem Diagramm: **Benutzer** erinnert an die Nachricht, die die Runde eröffnet hat, **Eingang** listet, was neu hineinkam (meist die vorherigen Tool-Ergebnisse), **Antwort** zeigt die Antwort und/oder aufgerufene Tools. Klicke auf eine Zeile, um genau diese Nachricht im Kontextbrowser zu öffnen.
-- **Ereignis-Flaggen** — Komprimierung, Bereinigung, Skill-Injektion, Subagent-Erstellung, Agent-Interaktion und Modellwechsel, Ziel- und Teamaufgaben-Erstellung/-Abschluss, Aufgaben-Hinzufügen/-Erledigen, Nutzerfragen sowie der längste Schritt und der größte Kontextsprung tragen jeweils ihr eigenes Symbol am zugehörigen Schritt; ein gestrichelter Mast reicht bis zur Grundlinie, Hover zeigt die Werte, Klick öffnet den Schritt. Die Übersicht fasst nahe Ereignisse zu einer Sammelflagge zusammen, die direkt zu ihrem Schritt zurückspringt.
+- **Ereignis-Flaggen** — Komprimierung, Bereinigung, Skill-Injektion, Subagent-Erstellung, Agent-Interaktion und Modellwechsel, Ziel- und Teamaufgaben-Erstellung/-Abschluss, Aufgaben-Hinzufügen/-Erledigen, Nutzerfragen, Computernutzung sowie der längste Schritt und der größte Kontextsprung tragen jeweils ihr eigenes Symbol am zugehörigen Schritt; ein gestrichelter Mast reicht bis zur Grundlinie, Hover zeigt die Werte, Klick öffnet den Schritt. Die Übersicht fasst nahe Ereignisse zu einer Sammelflagge zusammen, die direkt zu ihrem Schritt zurückspringt.
 - **Lies es auf deine Weise** — Granularität **Schritt / Runde**, **Gesamt** (kumulative Zusammensetzung) oder **Delta** (die vorzeichenbehaftete Änderung jeder Anfrage) und seitliches Scrollen durch die ganze Sitzung. Im Delta-Modus stapelt sich Wachstum über der Basislinie, und eine Komprimierung taucht darunter:
 
 ![Kontext-Zeitverlauf im Delta-Modus](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/history-delta.png)
@@ -209,11 +209,22 @@ Jeder Shell- und Code-Lauf mit Status, Wandzeit und Schrittstempel, plus einer S
 
 ## 🚢 Der Flotten-Tab
 
-Öffne eine beliebige Sitzung und klicke auf den Tab **Flotte** (rechts von **Kontext**) — die Agentenfamilie auf einer eigenen Seite: eine Zusammenfassungsleiste, die Karten **Agentennetzwerk** und **Agentenübergreifende Zusammenarbeit**, darunter **Teamarbeitsaufgaben** und **Ereignisprüfung**.
+Öffne eine beliebige Sitzung und klicke auf den Tab **Flotte** (rechts von **Kontext**) — die Agentenfamilie auf einer eigenen Seite: eine Zusammenfassungsleiste, die Karte **Flotten-Zeitverlauf**, die Karten **Agentennetzwerk** und **Agentenübergreifende Zusammenarbeit**, darunter **Teamarbeitsaufgaben** und **Ereignisprüfung**.
 
-![Die Flottenseite für ein Team aus sechs Agenten: Flottenzusammenfassung, Agentennetzwerk, agentenübergreifende Zusammenarbeit, Teamarbeitsaufgaben und Ereignisprüfung](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
+![Die Flottenseite für ein Team aus sechs Agenten: Flottenzusammenfassung, Flotten-Zeitverlauf, Agentennetzwerk, agentenübergreifende Zusammenarbeit, Teamarbeitsaufgaben und Ereignisprüfung](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
 
 Die Zusammenfassungsleiste zählt Agenten, laufende Agenten, Arbeitselemente und Nachrichten. Wählst du einen Agenten im Diagramm oder in einer Spur, grenzt sich die Zusammenarbeitsansicht auf diesen Agenten ein, sodass die Seite jeweils für ein Mitglied antwortet.
+
+### 📈 Flotten-Zeitverlauf — Wachstum und Verbrauch an einem Ort
+
+![Flotten-Zeitverlauf: Das linke Diagramm zeigt den hinzugefügten Kontext des aktuellen Agents und der gestapelten anderen Agents, das rechte Protokoll die gesamte Token-Nutzung pro Agent](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-context-increment.png)
+
+Die obere Karte verbindet das Wachstum des Familienkontexts mit der Token-Nutzung jedes Agents:
+
+- **Hinzugefügter Kontext, keine Abrechnungsnutzung** — das linke Diagramm zeigt, wie stark der Prompt-Kontext jeder Anfrage gegenüber der vorherigen wuchs (die erste Anfrage zählt vollständig; Rückgänge durch Verdichtung werden ignoriert). Der aktuelle Agent liegt auf der oberen Spur, die anderen werden darunter gestapelt; die Beschriftungen summieren Zuwächse, Schritte und den Spitzenwert eines einzelnen Zeitbereichs je Seite.
+- **Gemeinsame aktive Zeit** — die X-Achse folgt der Vereinigung aller aktiven Schrittintervalle der Agents, zählt gleichzeitige Zeit nur einmal und entfernt Zeiten, in denen die ganze Familie untätig ist; sehr lange Zeiträume fassen mehrere Minuten zu größeren Bereichen zusammen.
+- **Standardmäßig das Nutzungsprotokoll** — das rechte Protokoll listet die gesamte Token-Nutzung pro Agent auf derselben Grundlage wie die Karten des Agentennetzwerks (der Kontext wird bei jeder Anfrage erneut gezählt, Ausgabe und Cache eingeschlossen). Beim Überfahren eines Zeitbereichs wechselt das Protokoll auf den dort hinzugefügten Kontext; ein Klick fixiert ihn, ein weiterer Klick kehrt zurück.
+- **Verknüpfte Ereignisse und Auswahl** — Delegations- und Berichtsflaggen auf der Zeitachse öffnen das passende Ereignis; Wellen-Chips fokussieren die Agents einer Delegationswelle. Ein Klick auf eine Protokollzeile oder eine gestapelte Fläche wählt diesen Agenten auf der ganzen Flottenseite aus. Schlägt das Aktualisieren fehl, bleiben die letzten Daten erhalten und Wiederholen wird angeboten; gibt es nur den aktuellen Agenten, klappen die Spuren der anderen ein.
 
 ### 🕸 Agentennetzwerk — das Familienporträt
 
@@ -257,7 +268,7 @@ Die Voreinstellungs-Schaltflächen von Kontext-Einblicke schreiben die Auswahl a
 
 - **Cache-Fußabdruck** — das Plugin speichert nur eine kompakte Zusammenfassung pro Sitzung (Zusammensetzung, Zählungen, Kosten/Zeit, Modellinfo) im Projektions-Cache von dsh; die schweren Details pro Ereignis (Oberflächentext, Anfrageaufschlüsselungen, Dateivorgänge, Befehlprogramme, Spannen) werden bei Bedarf aus dem dauerhaften Protokoll neu gefaltet, sodass der Cache auch bei langen Sitzungen klein bleibt. Detailansichten laden die vollständige Anfrage-, Runden-, Ereignis-, Oberflächenknoten-, Archiv-, Dateivorgangs-, Befehls- und Spannenhistorie seitenweise aus dem dauerhaften Protokoll und laden jede Sammlung beim Öffnen ihrer Karte.
 - **Schätzungen vs. Ist-Werte** — Kategoriezahlen verwenden die eigene Heuristik fester Dichte von dsh (dieselbe wie sein integrierter Token-Meter); die fixierten Zeitverlauf-Details zeigen die vom Anbieter gemeldeten Ist-Werte daneben, und die Token-Karte paart ihre ≈-geschätzten Zusammensetzungsanteile mit der anbieter-exakten abgerechneten Summe.
-- **Kompatibilität** — funktioniert mit `@deepseek-ai/dsh` ab **0.2.0-rc.2** (die Linien `0.2.0` und `0.2.1` verifiziert auf ihren rc.2-Releases, die Linie `0.2.2` auf ihrem rc.1-Release und die Alpha-Linie `0.2.3` auf `0.2.3-alpha.4`), der V4-Sitzungsprotokoll-Generation, aus einem einzigen formgesteuerten Codepfad. Die Matrix pro Release und wie sie verifiziert wird: [docs/compatibility.md](docs/compatibility.md).
+- **Kompatibilität** — funktioniert mit `@deepseek-ai/dsh` ab **0.2.0-rc.2** (die Linien `0.2.0` und `0.2.1` verifiziert auf ihren rc.2-Releases, die Linie `0.2.2` auf ihrem rc.1-Release und die Linie `0.3.0` auf `0.3.0-rc.2`), der V4-Sitzungsprotokoll-Generation, aus einem einzigen formgesteuerten Codepfad. Die Matrix pro Release und wie sie verifiziert wird: [docs/compatibility.md](docs/compatibility.md).
 - **I18n** — UI in 简体中文, English, 日本語, Español, Français, Deutsch, Русский und Português (Sprachwechsel erfordert dsh 0.2.2+; frühere unterstützte Linien bieten nur Chinesisch und Englisch).
 
 ## Gefällt es dir?

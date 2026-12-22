@@ -17,7 +17,7 @@
 [`dsh-context`](https://www.npmjs.com/package/dsh-context) offre des fonctionnalités complètes de gestion du cycle de vie du contexte.
 - **Page Analyse du contexte** — la vue d’ensemble intersessions sous forme de panneau de premier niveau dans la barre latérale, aux côtés de Plugins et des tâches d’automatisation : bande d’indicateurs clés avec graphique d’utilisation des tokens et des coûts sur 7 jours, carte thermique d’activité, anneau de composition agrégée et cartes de session filtrables permettant d’accéder directement à chaque session.
 - **Onglet Contexte** — un tableau de bord graphique des statistiques, de la composition, de la chronologie, des événements, des messages et des commandes du contexte de DeepSeek Harness.
-- **Onglet Flotte** — la page dédiée à la famille d’agents : l’agent actuel, ses parents et tous ses sous-agents, chacun avec sa propre carte en direct.
+- **Onglet Flotte** — la page dédiée à la famille d’agents : le contexte ajouté et son usage, ainsi que l’agent actuel, ses parents et tous ses sous-agents, chacun avec sa propre carte en direct.
 - **Panneau Contexte** — le même tableau de bord sous forme d’onglet dans la barre latérale droite : sélectionnez **Contexte** dans la page de guide de la barre latérale pour ouvrir le panneau à côté du chat, avec le réseau d’agents inclus.
 - **Commande `/context`** — la commande slash affiche le modèle de contexte pour examiner la composition actuelle du contexte et son évolution récente.
 
@@ -77,7 +77,7 @@ Cinq interfaces, un même récit : ce que votre agent emporte avec lui, comment 
 | --- | --- |
 | **Page Analyse du contexte** | Toutes les sessions en un coup d’œil : utilisation, coût, succès du cache, activité quotidienne et profils de contexte par session, filtrés par plage, jour, groupe ou recherche, avec accès en un clic. |
 | **Onglet Contexte** | Le tableau de bord complet : statistiques, composition, chronologie par requête, événements, activité des fichiers et exécutions de commandes, dans chaque session. |
-| **Onglet Flotte** | Le réseau d’agents : l’agent actuel, ses parents et tous ses sous-agents, en direct. |
+| **Onglet Flotte** | Contexte ajouté et usage des tokens, réseau d’agents, collaboration entre agents, tâches et événements. |
 | **Commande `/context`** | Une fenêtre modale centrée avec la même composition et le même navigateur de contexte, sans quitter le chat. |
 | **Carte Préférences** | Les valeurs par défaut de chaque utilisateur : entrée du panneau, plage d’Analyse du contexte, chronologie et tris par défaut, ainsi que préfixe et suffixe de l’invite système ajoutés autour de chaque session. |
 
@@ -146,7 +146,7 @@ Une barre empilée à six couleurs comparée à la fenêtre complète du modèle
 Une barre empilée par requête au modèle, plus précise qu’une barre par message, pour observer la croissance de la fenêtre tour après tour :
 
 - **✨ Résumé d’étape** — trois lignes en langage clair sous le graphique : **Utilisateur** rappelle le message qui a ouvert le tour, **Entrée** énumère ce qui vient d’entrer, généralement les résultats des outils précédents, et **Réponse** montre la réponse et/ou les outils appelés. Cliquez sur une ligne pour ouvrir ce message précis dans le navigateur de contexte.
-- **Drapeaux d’événements** — compaction, élagage, injection de compétence, création de sous-agent, interaction entre agents et changement de modèle, création/atteinte d’objectif et de tâche d’équipe, ajout/fin de tâche, questions à l’utilisateur, ainsi que l’étape la plus longue et le plus fort saut de contexte, arborent chacun leur icône sur l’étape concernée ; un mât en pointillés descend jusqu’à la ligne de base, survolez pour lire, cliquez pour ouvrir l’étape. La vue d’ensemble regroupe les événements proches en un drapeau agrégé qui ramène directement à son étape.
+- **Drapeaux d’événements** — compaction, élagage, injection de compétence, création de sous-agent, interaction entre agents et changement de modèle, création/atteinte d’objectif et de tâche d’équipe, ajout/fin de tâche, questions à l’utilisateur, utilisation de l’ordinateur, ainsi que l’étape la plus longue et le plus fort saut de contexte, arborent chacun leur icône sur l’étape concernée ; un mât en pointillés descend jusqu’à la ligne de base, survolez pour lire, cliquez pour ouvrir l’étape. La vue d’ensemble regroupe les événements proches en un drapeau agrégé qui ramène directement à son étape.
 - **Lisez-le à votre façon** — granularité **Étape / Tour**, **Total** pour la composition cumulée ou **Delta** pour la variation signée de chaque requête, avec défilement horizontal sur toute la session. En mode Delta, la croissance s’accumule au-dessus de la ligne de base et une compaction plonge en dessous :
 
 ![Chronologie du contexte en mode Delta](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/history-delta.png)
@@ -210,11 +210,22 @@ Chaque exécution shell ou de code avec son statut, sa durée réelle et son rep
 
 ## 🚢 L’onglet Flotte
 
-Ouvrez n’importe quelle session et cliquez sur l’onglet **Flotte** (à droite de **Contexte**) — la famille d’agents sur une page dédiée : une bande de résumé, les cartes **Réseau d’agents** et **Collaboration entre agents**, puis **Tâches d’équipe** et **Inspection des événements**.
+Ouvrez n’importe quelle session et cliquez sur l’onglet **Flotte** (à droite de **Contexte**) — la famille d’agents sur une page dédiée : une bande de résumé, la carte **Chronologie de la flotte**, les cartes **Réseau d’agents** et **Collaboration entre agents**, puis **Tâches d’équipe** et **Inspection des événements**.
 
-![La page Flotte d’une équipe de six agents : résumé de la flotte, réseau d’agents, collaboration entre agents, tâches d’équipe et inspection des événements](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
+![La page Flotte d’une équipe de six agents : résumé de la flotte, chronologie de la flotte, réseau d’agents, collaboration entre agents, tâches d’équipe et inspection des événements](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
 
 La bande de résumé compte les agents, les agents en cours, les éléments de travail et les messages. Choisir un agent dans le graphe ou dans une voie restreint la vue de collaboration à cet agent : la page répond pour un membre à la fois.
+
+### 📈 Chronologie de la flotte — croissance et dépense au même endroit
+
+![Chronologie de la flotte : le graphique de gauche montre le contexte ajouté de l’agent actuel et des autres agents empilés, et le registre de droite le total des tokens utilisés par agent](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-context-increment.png)
+
+La carte du haut associe la croissance du contexte de la famille à la quantité de tokens utilisée par chaque agent :
+
+- **Contexte ajouté, pas usage facturé** — le graphique de gauche trace la hausse du contexte du prompt de chaque requête par rapport à la précédente (la première compte en entier ; les baisses dues à la compaction sont ignorées). L’agent actuel occupe la piste supérieure et les autres s’empilent en dessous ; les libellés totalisent les ajouts, les étapes et le pic d’un seul créneau de chaque côté.
+- **Temps actif partagé** — l’axe X suit l’union des intervalles de pas actifs de tous les agents, compte une seule fois le temps simultané et retire les plages où toute la famille est inactive ; les plages très longues regroupent plusieurs minutes en créneaux plus grands.
+- **Registre d’usage par défaut** — le registre de droite liste l’usage total des tokens par agent selon la même base que les cartes du Réseau d’agents (le contexte est recompté à chaque requête, sortie et cache inclus). Survolez un créneau pour que le registre passe au contexte ajouté de ce créneau ; cliquez pour l’épingler, cliquez à nouveau pour revenir.
+- **Événements et sélection liés** — les drapeaux de délégation et de rapport de la chronologie ouvrent l’événement correspondant ; les puces de vague ciblent les agents d’une même vague de délégation. Cliquer sur une ligne du registre ou sur une couche empilée sélectionne cet agent dans toute la page Flotte. En cas d’échec d’actualisation, les dernières données sont conservées et Réessayer est proposé ; si seul l’agent actuel est présent, les pistes des autres se replient.
 
 ### 🕸 Réseau d’agents — le portrait de famille
 
@@ -258,7 +269,7 @@ Les boutons de préréglage d’Analyse du contexte enregistrent le choix comme 
 
 - **Empreinte du cache** — le plugin n’enregistre dans le cache de projection de dsh qu’un résumé compact par session : composition, compteurs, coût et durée, informations sur le modèle. Les détails volumineux par événement, textes de surface, répartitions des requêtes, opérations sur les fichiers, programmes de commandes et plages, sont reconstitués à partir du journal durable lorsqu’un panneau en a besoin, afin que le cache reste petit même sur les longues sessions. Les vues détaillées chargent par pages l’historique complet des requêtes, tours, événements, nœuds de surface, archives, opérations sur fichiers, commandes et plages depuis le journal durable, collection par collection à l’ouverture de sa carte.
 - **Estimations et valeurs réelles** — les chiffres par catégorie utilisent l’heuristique de densité fixe de dsh, la même que son compteur de tokens intégré ; les détails de chronologie fixés affichent à côté les valeurs réelles signalées par le fournisseur, et la carte Tokens associe ses parts de composition estimées avec ≈ au total facturé exact du fournisseur.
-- **Compatibilité** — fonctionne avec `@deepseek-ai/dsh` à partir de **0.2.0-rc.2**, les lignes `0.2.0` et `0.2.1` étant vérifiées sur leurs versions rc.2, la ligne `0.2.2` sur sa version rc.1 et la ligne alpha `0.2.3` sur `0.2.3-alpha.4`, avec la génération V4 du journal de session, à partir d’un seul chemin de code guidé par la structure. La matrice par version et sa méthode de vérification : [docs/compatibility.md](docs/compatibility.md).
+- **Compatibilité** — fonctionne avec `@deepseek-ai/dsh` à partir de **0.2.0-rc.2**, les lignes `0.2.0` et `0.2.1` étant vérifiées sur leurs versions rc.2, la ligne `0.2.2` sur sa version rc.1 et la ligne `0.3.0` sur `0.3.0-rc.2`, avec la génération V4 du journal de session, à partir d’un seul chemin de code guidé par la structure. La matrice par version et sa méthode de vérification : [docs/compatibility.md](docs/compatibility.md).
 - **I18n** — interface en 简体中文, English, 日本語, Español, Français, Deutsch, Русский et Português (le changement de langue nécessite dsh 0.2.2+ ; les lignes prises en charge antérieures n’offrent que le chinois et l’anglais).
 
 ## Vous aimez ?

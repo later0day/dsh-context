@@ -17,6 +17,11 @@ export const MILESTONE_COLOR: Record<MilestoneKind, string> = {
   ask: 'var(--dsw-alias-state-warn-primary)',
   'team-task-create': 'var(--color-pink-500)',
   'team-task-complete': 'var(--color-violet-500)',
+  cua: 'var(--color-blue-500)',
+  'timeline-task-done': 'var(--dsw-alias-state-success-primary)',
+  'timeline-task-blocked': 'var(--dsw-alias-state-warn-primary)',
+  'timeline-task-add': 'var(--color-indigo-500)',
+  'timeline-tree-create': 'var(--color-blue-500)',
 }
 
 const GLYPHS: Record<MilestoneKind, ReactElement> = {
@@ -103,21 +108,38 @@ const GLYPHS: Record<MilestoneKind, ReactElement> = {
       <path d="M4.1 5l.8.8 1.5-1.5" />
     </>
   ),
+  cua: <path d="M2.116 2.288A0.375 0.375 0 0 1 2.6 1.803L8.34 4.011A0.313 0.313 0 0 1 8.333 4.596L6.063 5.411A0.563 0.563 0 0 0 5.723 5.75L4.909 8.021A0.313 0.313 0 0 1 4.323 8.027Z" />,
+  'timeline-task-done': (
+    <>
+      <circle cx="5" cy="5" r="3.3" />
+      <path d="M3.4 5.1l1.1 1.1 2.1-2.2" />
+    </>
+  ),
+  'timeline-task-blocked': (
+    <>
+      <circle cx="5" cy="5" r="3.3" />
+      <path d="M5 3v2.8M5 7.2v.2" />
+    </>
+  ),
+  'timeline-task-add': (
+    <>
+      <path d="M1.8 2.2h4.4M1.8 5h3M1.8 7.8h3" />
+      <path d="M7.2 5.4v3.2M5.6 7h3.2" />
+    </>
+  ),
+  'timeline-tree-create': (
+    <>
+      <circle cx="2.2" cy="2.2" r="1" />
+      <circle cx="2.2" cy="5" r="1" />
+      <circle cx="2.2" cy="7.8" r="1" />
+      <path d="M4.5 2.2h3.5M4.5 5h2.3M4.5 7.8h3.5" />
+    </>
+  ),
 }
 
 export function MilestoneIcon({ kind }: { kind: MilestoneKind }): ReactElement {
   return (
-    <svg
-      width="10"
-      height="10"
-      viewBox="0 0 10 10"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.1"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
+    <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       {GLYPHS[kind]}
     </svg>
   )

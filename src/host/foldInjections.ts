@@ -1,11 +1,21 @@
+import type { Category, ContextEventRecord } from '../shared/types'
 import { pushEvent, TALLY_NAME_CHARS_MAX, type AgentAlias, type TimelineState } from './foldState'
-import type { ContextEventRecord } from '../shared/types'
-import type { ContentBlock, MessageSource } from './pricing'
+import { isInjection, type ContentBlock, type MessageSource } from './pricing'
 
 export interface MessageLike {
   content?: ContentBlock[]
   source?: MessageSource
   isError?: unknown
+}
+
+export function categoryOf(type: string, message: { source?: MessageSource } | undefined): Category {
+  if (type === 'assistant/message') return 'assistant'
+  if (type === 'tool/result') return 'tool'
+  if (type === 'developer/message') return 'inject'
+  const kind = message?.source?.kind
+  if (kind === 'skill-invocation' || kind === 'skill-catalog') return 'skill'
+  if (isInjection(message?.source)) return 'inject'
+  return 'user'
 }
 
 export function messageOf(data: Record<string, unknown> | undefined): MessageLike | null {
@@ -103,10 +113,7 @@ function agentAliasEvent(type: string, data: Record<string, unknown> | undefined
     const name = agentNameOf(data?.name)
     const label = agentNameOf(data?.label)
     if (name === undefined && label === undefined) return null
-    return {
-      id: childId,
-      alias: { ...(name !== undefined ? { catalogName: name } : {}), ...(label !== undefined ? { catalogLabel: label } : {}) },
-    }
+    return { id: childId, alias: { ...(name !== undefined ? { catalogName: name } : {}), ...(label !== undefined ? { catalogLabel: label } : {}) } }
   }
   const member = data?.member
   if (member === null || typeof member !== 'object') return null
@@ -129,24 +136,14 @@ function noteAgentAlias(st: TimelineState, id: string, alias: AgentAlias): boole
   return true
 }
 
-export function applyAgentAliasEvent(
-  state: TimelineState,
-  type: string,
-  data: Record<string, unknown> | undefined,
-): TimelineState | undefined {
+export function applyAgentAliasEvent(state: TimelineState, type: string, data: Record<string, unknown> | undefined): TimelineState | undefined {
   const fact = agentAliasEvent(type, data)
   if (fact === null) return undefined
   const st = { ...state }
   return noteAgentAlias(st, fact.id, fact.alias) ? st : undefined
 }
 
-export function applyCatalogEvent(
-  state: TimelineState,
-  type: string,
-  seq: number,
-  time: number,
-  data: Record<string, unknown> | undefined,
-): TimelineState | undefined {
+export function applyCatalogEvent(state: TimelineState, type: string, seq: number, time: number, data: Record<string, unknown> | undefined): TimelineState | undefined {
   const applied = applyAgentAliasEvent(state, type, data)
   if (type !== 'subagent/catalog') return applied
   const label = agentNameOf(data?.label)

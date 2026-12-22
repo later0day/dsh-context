@@ -1,15 +1,16 @@
-import { asRecord } from './record'
 import { performance } from 'node:perf_hooks'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import type { BackfillCoverage, BackfillSessionIssue } from '../shared/types'
-import type { Config } from './config'
 import { type ColdReadGate, makeColdReadGate } from './coldRead'
+import type { Config } from './config'
+import { cachedFaceOf, type CachedSnapshotFace } from './faces'
 import { makeFoldJournal } from './foldJournal'
-import { createFoldPool, type FoldPool } from './foldWorker'
-import { identityKey, type OverviewCache } from './overviewCache'
+import { createFoldPool, foldOverview, type FoldPool, type FoldedOverview } from './foldWorker'
+import { identityKey, statHostOf, type OverviewCache, type StatSource } from './overviewCache'
 import { headerFactsOf, materializedSessionOf, revisionOf } from './overviewCorpus'
 import { mountPostRoute, reply } from './postRoute'
+import { asRecord } from './record'
 
 export const BACKFILL_ROUTE = '/api/dsh-context/backfill'
 
@@ -32,31 +33,15 @@ interface SessionQueryLike {
 }
 
 interface ProjectionCacheLike {
-  cachedSnapshot(meta: SessionHeader, keys?: readonly string[]): unknown
   coldSnapshot(header: SessionHeader, inheritedEventCount: unknown, events: readonly SessionEvent[]): unknown
 }
 
 interface SlicedFoldBase {
-  restore(
-    checkpoint: unknown, events: readonly SessionEvent[], baseSeq: number, header: SessionHeader, inheritedEventCount: unknown,
-  ): unknown
-  hydrate(session: unknown, checkpoint: unknown, events: readonly SessionEvent[], baseSeq: number): unknown
+  restore(checkpoint: unknown, events: readonly SessionEvent[], baseSeq: number, header: SessionHeader, inheritedEventCount: unknown): unknown
+  viewCheckpoint(checkpoint: unknown): unknown
 }
 
-interface SlicedPrepareOptions {
-  seed: readonly SessionEvent[]
-  meta: unknown
-  inheritedEventCount: unknown
-  eventState: string
-}
-
-type SlicedFoldFaces = SlicedFoldBase & (
-  | { viewCheckpoint: (checkpoint: unknown) => unknown }
-  | {
-    prepare: (id: string, options: SlicedPrepareOptions) => unknown
-    write: (session: unknown) => Promise<unknown>
-  }
-)
+type SlicedFoldFaces = SlicedFoldBase
 
 interface ReadHandleLike {
   header: SessionHeader
@@ -122,6 +107,8 @@ const UNSUPPORTED_FORMAT = 'SessionFormatUnsupported'
 
 const UNREADABLE_HOST_LOG = 'SessionPersistenceCorruption'
 
+const UNREADABLE_STORAGE_CODES = new Set(['SESSION_STORAGE_CORRUPT', 'SESSION_STORAGE_MISSING', 'SESSION_STORAGE_IDENTITY', 'SESSION_STORAGE_FORMAT', 'SESSION_STORAGE_UPGRADE'])
+
 const ISSUE_REASON_MAX = 180
 
 const ISSUE_DETAIL_MAX = 16
@@ -139,11 +126,7 @@ interface StatCapability {
   reportsEventCount?: boolean
 }
 
-async function durableEventCount(
-  persistence: PersistenceLike,
-  id: string,
-  capability: StatCapability,
-): Promise<number | undefined> {
+async function durableEventCount(persistence: PersistenceLike, id: string, capability: StatCapability): Promise<number | undefined> {
   if (capability.reportsEventCount === false) return undefined
   if (typeof persistence.stat !== 'function') return undefined
   try {
@@ -160,13 +143,7 @@ async function durableEventCount(
   }
 }
 
-async function servesRows(
-  persistence: PersistenceLike,
-  cache: ProjectionCacheLike,
-  header: SessionHeader,
-  capability: StatCapability,
-  presenceIsFresh: boolean,
-): Promise<boolean> {
+async function servesRows(persistence: PersistenceLike, cache: CachedSnapshotFace, header: SessionHeader, capability: StatCapability, presenceIsFresh: boolean): Promise<boolean> {
   let block: Record<string, unknown> | null
   try {
     block = asRecord(cache.cachedSnapshot(header, PROBE_KEYS))
@@ -182,11 +159,7 @@ async function servesRows(
   return asOfSeq + 1 === eventCount || asOfSeq === eventCount
 }
 
-async function readColdLog(
-  persistence: PersistenceLike,
-  id: string,
-  signal: AbortSignal,
-): Promise<{ header: SessionHeader; inheritedEventCount: unknown; events: SessionEvent[] }> {
+async function readColdLog(persistence: PersistenceLike, id: string, signal: AbortSignal): Promise<{ header: SessionHeader; inheritedEventCount: unknown; events: SessionEvent[] }> {
   const handle = await persistence.open(id, 'read', { signal })
   let events: readonly SessionEvent[]
   try {
@@ -213,22 +186,32 @@ function isLive(sessions: Record<string, unknown> | null, id: string): boolean {
 }
 
 interface SliceOutcome {
-  outcome: 'done' | 'live' | 'aborted'
+  outcome: 'done' | 'aborted'
   workMs: number
   snapshot?: unknown
-  write?: () => Promise<unknown>
 }
 
 export function nextSliceSize(size: number, costMs: number, budgetMs: number): number {
   if (costMs <= 0) return Math.min(SLICE_EVENTS, size * 2)
-  if (costMs > budgetMs) return Math.max(MIN_SLICE_EVENTS, Math.floor(size * budgetMs / costMs))
+  if (costMs > budgetMs) return Math.max(MIN_SLICE_EVENTS, Math.floor((size * budgetMs) / costMs))
   if (costMs * 4 < budgetMs) return Math.min(SLICE_EVENTS, size * 2)
   return size
 }
 
+function overviewSnapshotOf(folded: FoldedOverview, events: readonly SessionEvent[]): { asOfSeq: number; values: Record<string, unknown> } {
+  return {
+    asOfSeq: events.at(-1)?.seq ?? -1,
+    values: {
+      contextTimeline: folded.timeline,
+      contextActivity: folded.activity,
+      ...(folded.title === undefined ? {} : { title: folded.title }),
+      sessionListMetadata: { blank: folded.blank, ...(folded.lastPromptAt > 0 ? { lastPromptAt: folded.lastPromptAt } : {}) },
+    },
+  }
+}
+
 async function coldSnapshotSliced(
   faces: SlicedFoldFaces,
-  sessions: Record<string, unknown> | null,
   log: { header: SessionHeader; inheritedEventCount: unknown; events: readonly SessionEvent[] },
   signal: AbortSignal,
   rest: (costMs: number) => Promise<void>,
@@ -253,26 +236,9 @@ async function coldSnapshotSliced(
     await rest(sliceCost)
     if (signal.aborted) return { outcome: 'aborted', workMs }
   }
-  if ('viewCheckpoint' in faces) {
-    const values = faces.viewCheckpoint(rows) as Record<string, unknown>
-    const lastEvent = events.at(-1) as SessionEvent
-    return { outcome: 'done', workMs, snapshot: { asOfSeq: lastEvent.seq, values } }
-  }
-  const persistFaces = faces
-  let prepared: unknown
-  try {
-    prepared = persistFaces.prepare(header.id, {
-      seed: events,
-      meta: structuredClone(header),
-      inheritedEventCount,
-      eventState: 'shared-frozen',
-    })
-  } catch (error: unknown) {
-    if (isLive(sessions, header.id)) return { outcome: 'live', workMs }
-    throw error
-  }
-  const snapshot = faces.hydrate(prepared, rows, events, 0)
-  return { outcome: 'done', workMs, snapshot, write: () => persistFaces.write(prepared) }
+  const values = faces.viewCheckpoint(rows) as Record<string, unknown>
+  const lastEvent = events.at(-1) as SessionEvent
+  return { outcome: 'done', workMs, snapshot: { asOfSeq: lastEvent.seq, values } }
 }
 
 function isUnsupportedFormat(error: unknown): boolean {
@@ -285,7 +251,9 @@ function isUnsupportedFormat(error: unknown): boolean {
 
 function isUnreadableHostLog(error: unknown): boolean {
   try {
-    return String(asRecord(error)?.name).startsWith(UNREADABLE_HOST_LOG)
+    const data = asRecord(error)
+    if (String(data?.name).startsWith(UNREADABLE_HOST_LOG)) return true
+    return typeof data?.code === 'string' && UNREADABLE_STORAGE_CODES.has(data.code)
   } catch {
     return false
   }
@@ -304,12 +272,7 @@ function messageOf(error: unknown): string {
   }
 }
 
-export function watchActivityBackfill(
-  ctx: Context,
-  coldReads: ColdReadGate = makeColdReadGate(),
-  pacing: BackfillPacing = DEFAULT_PACING,
-  options: BackfillOptions = {},
-): BackfillHandle {
+export function watchActivityBackfill(ctx: Context, coldReads: ColdReadGate = makeColdReadGate(), pacing: BackfillPacing = DEFAULT_PACING, options: BackfillOptions = {}): BackfillHandle {
   let requested = false
   let running = false
   let disposed = false
@@ -327,20 +290,14 @@ export function watchActivityBackfill(
     pool ??= options.pool ?? createFoldPool()
     return pool
   }
-  ctx.effect(() => () => {
-    pool?.dispose()
-    pool = null
-  }, 'dsh-context: fold worker pool')
-  const coverage: BackfillCoverage = {
-    complete: false,
-    remaining: 0,
-    failed: 0,
-    running: false,
-    total: 0,
-    covered: 0,
-    unsupported: 0,
-    unreadable: 0,
-  }
+  ctx.effect(
+    () => () => {
+      pool?.dispose()
+      pool = null
+    },
+    'dsh-context: fold worker pool',
+  )
+  const coverage: BackfillCoverage = { complete: false, remaining: 0, failed: 0, running: false, total: 0, covered: 0, unsupported: 0, unreadable: 0 }
   const startIfIdle = (): void => {
     if (disposed || running || !requested || launch === null) return
     requested = false
@@ -354,7 +311,9 @@ export function watchActivityBackfill(
   }
   const requestPass = (): void => {
     clearRetry()
-    try { options.onStart?.() } catch {}
+    try {
+      options.onStart?.()
+    } catch {}
     requested = true
     startIfIdle()
   }
@@ -377,7 +336,9 @@ export function watchActivityBackfill(
     retryAttempt = 0
     foldedVersion++
     journal.note(id, viaWorker)
-    try { options.onChange?.() } catch {}
+    try {
+      options.onChange?.()
+    } catch {}
   }
   const routeFiber = mountPostRoute({
     ctx,
@@ -390,20 +351,17 @@ export function watchActivityBackfill(
     },
   })
 
-  const runnerFiber = ctx.inject(['sessionQuery', 'sessionProjectionCache', 'sessionPersistence', 'sessions'], (raw) => {
-    const injected = raw as unknown as {
-      sessionQuery?: unknown
-      sessionProjectionCache?: unknown
-      sessionPersistence?: unknown
-      sessions?: unknown
-    }
+  const runnerFiber = ctx.inject(['sessionQuery', 'sessionProjectionCache', 'sessionPersistence', 'sessions'], raw => {
+    const injected = raw as unknown as { sessionQuery?: unknown; sessionProjectionCache?: unknown; sessionPersistence?: unknown; sessions?: unknown }
     const query = asRecord(injected.sessionQuery)
     const cache = asRecord(injected.sessionProjectionCache)
     const persistence = asRecord(injected.sessionPersistence)
     if (query === null || typeof query.listSessions !== 'function') return
-    if (cache === null
-      || typeof cache.cachedSnapshot !== 'function'
-      || typeof cache.coldSnapshot !== 'function') return
+    const registry = asRecord((ctx as unknown as Record<string, unknown>).sessionProjections)
+    const cacheFace = cachedFaceOf(cache, registry)
+    if (cacheFace === undefined) return
+    const coldSnapshot = cache !== null && typeof (cache as unknown as ProjectionCacheLike).coldSnapshot === 'function' ? (cache as unknown as ProjectionCacheLike).coldSnapshot.bind(cache) : undefined
+    if (coldSnapshot === undefined && options.config === undefined) return
     if (persistence === null || typeof persistence.open !== 'function') return
     const sessions = asRecord(injected.sessions)
     const signatureOf = (records: readonly unknown[]): string => {
@@ -418,41 +376,16 @@ export function watchActivityBackfill(
       return revisionOf(parts)
     }
 
-    const registry = asRecord((ctx as unknown as Record<string, unknown>).sessionProjections)
-    const viewCheckpoint = registry !== null && typeof registry.viewCheckpoint === 'function'
-      ? (registry.viewCheckpoint as (checkpoint: unknown) => unknown).bind(registry)
-      : undefined
-    const dataBacked = sessions !== null && typeof sessions.announce === 'function'
+    const viewCheckpoint = registry !== null && typeof registry.viewCheckpoint === 'function' ? (registry.viewCheckpoint as (checkpoint: unknown) => unknown).bind(registry) : undefined
     let sliceFaces: SlicedFoldFaces | null = null
-    if (registry !== null && typeof registry.restore === 'function' && typeof registry.hydrate === 'function') {
-      const faces = {
-        restore: (registry.restore as SlicedFoldFaces['restore']).bind(registry),
-        hydrate: (registry.hydrate as SlicedFoldFaces['hydrate']).bind(registry),
-      }
-      if (dataBacked) {
-        if (viewCheckpoint !== undefined) sliceFaces = { ...faces, viewCheckpoint }
-      } else if (sessions !== null && typeof sessions.prepare === 'function' && typeof cache.write === 'function') {
-        sliceFaces = {
-          ...faces,
-          prepare: (sessions.prepare as (id: string, options: SlicedPrepareOptions) => unknown).bind(sessions),
-          write: (cache.write as (session: unknown) => Promise<unknown>).bind(cache),
-        }
-      }
+    if (registry !== null && typeof registry.restore === 'function' && viewCheckpoint !== undefined) {
+      sliceFaces = { restore: (registry.restore as SlicedFoldFaces['restore']).bind(registry), viewCheckpoint }
     }
 
     const abort = new AbortController()
     const cancelled = (): boolean => abort.signal.aborted
     const run = async (): Promise<void> => {
-      const pass: BackfillCoverage = {
-        complete: false,
-        remaining: 0,
-        failed: 0,
-        running: false,
-        total: 0,
-        covered: 0,
-        unsupported: 0,
-        unreadable: 0,
-      }
+      const pass: BackfillCoverage = { complete: false, remaining: 0, failed: 0, running: false, total: 0, covered: 0, unsupported: 0, unreadable: 0 }
       const unreadableSessions: BackfillSessionIssue[] = []
       const failedSessions: BackfillSessionIssue[] = []
       const noteIssue = (list: BackfillSessionIssue[], id: string, error: unknown): void => {
@@ -470,8 +403,10 @@ export function watchActivityBackfill(
         try {
           await Promise.race([
             pacing.sleep(ms),
-            new Promise<void>((resolve) => {
-              onAbort = () => { resolve() }
+            new Promise<void>(resolve => {
+              onAbort = () => {
+                resolve()
+              }
               abort.signal.addEventListener('abort', onAbort, { once: true })
             }),
           ])
@@ -492,13 +427,14 @@ export function watchActivityBackfill(
       const remainingOf = (): number => Math.max(0, pass.total - pass.covered - pass.failed - pass.unsupported - pass.unreadable)
       const publishCoverage = (complete: boolean): boolean => {
         const remaining = remainingOf()
-        const changed = complete !== coverage.complete
-          || remaining !== coverage.remaining
-          || pass.failed !== coverage.failed
-          || pass.total !== coverage.total
-          || pass.covered !== coverage.covered
-          || pass.unsupported !== coverage.unsupported
-          || pass.unreadable !== coverage.unreadable
+        const changed =
+          complete !== coverage.complete ||
+          remaining !== coverage.remaining ||
+          pass.failed !== coverage.failed ||
+          pass.total !== coverage.total ||
+          pass.covered !== coverage.covered ||
+          pass.unsupported !== coverage.unsupported ||
+          pass.unreadable !== coverage.unreadable
         coverage.complete = complete
         coverage.remaining = remaining
         coverage.failed = pass.failed
@@ -524,11 +460,9 @@ export function watchActivityBackfill(
         if (!coverage.complete) publishCoverage(false)
         const ownCache = options.ownCache
         const workerConfig = options.config
-        const statCapable = typeof (persistence as unknown as PersistenceLike).stat === 'function'
-        const foldResources = (): { pool: FoldPool; cache: OverviewCache; config: Config } | null =>
-          ownCache !== undefined && workerConfig !== undefined && statCapable
-            ? { pool: workerFor(), cache: ownCache, config: workerConfig }
-            : null
+        const statHost = statHostOf(persistence)
+        const foldResources = (): { pool: FoldPool; cache: OverviewCache; config: Config; host: StatSource } | null =>
+          ownCache !== undefined && workerConfig !== undefined && statHost !== undefined ? { pool: workerFor(), cache: ownCache, config: workerConfig, host: statHost } : null
         const warmIds = new Set<string>()
         const rebuildIds = new Set<string>()
         let signature = signatureOf(listedRecords)
@@ -538,7 +472,7 @@ export function watchActivityBackfill(
             const header = headerOf(record)
             if (header !== null && typeof header.cwd === 'string' && !isLive(sessions, header.id)) candidates.add(header.id)
           }
-          const ownWarm = await ownCache.probe(candidates)
+          const ownWarm = await ownCache.probe(candidates, statHost)
           for (const id of ownWarm.warm) warmIds.add(id)
           for (const id of ownWarm.rebuild) rebuildIds.add(id)
           const sources = [...candidates].map(id => `${id}\u0000${identityKey(ownWarm.identities.get(id))}`)
@@ -564,13 +498,7 @@ export function watchActivityBackfill(
             pass.covered++
             continue
           }
-          const warm = rebuildIds.has(header.id) ? false : await servesRows(
-            persistence as unknown as PersistenceLike,
-            cache as unknown as ProjectionCacheLike,
-            header,
-            statCapability,
-            ownCache === undefined,
-          )
+          const warm = rebuildIds.has(header.id) ? false : await servesRows(persistence as unknown as PersistenceLike, cacheFace, header, statCapability, ownCache === undefined)
           if (warm) {
             pass.covered++
             continue
@@ -580,85 +508,59 @@ export function watchActivityBackfill(
           let workerWallMs = 0
           let viaWorker = false
           try {
-            const admitted = await coldReads.admit(async () => {
-              const resources = foldResources()
-              const host = { stat: (persistence as unknown as PersistenceLike).stat?.bind(persistence) }
-              const captured = resources === null ? null : await resources.cache.capture([header.id], host)
-              const identity = captured?.get(header.id) ?? null
-              const log = await readColdLog(persistence as unknown as PersistenceLike, header.id, abort.signal)
-              const writeBack = async (write?: () => Promise<unknown>): Promise<void> => {
-                if (write === undefined) return
-                try {
-                  await write()
-                } catch (error: unknown) {
-                  ctx.logger.warn(`dsh-context: projection backfill write-back for "${header.id}" failed (cache stays stale): ${messageOf(error)}`)
+            const admitted = await coldReads.admit(
+              async () => {
+                const resources = foldResources()
+                const captured = resources === null ? null : await resources.cache.capture([header.id], resources.host)
+                const identity = captured?.get(header.id) ?? null
+                const log = await readColdLog(persistence as unknown as PersistenceLike, header.id, abort.signal)
+                const sourceIsCurrent = async (): Promise<boolean> => {
+                  if (resources === null) return true
+                  const validated = await resources.cache.capture([header.id], resources.host)
+                  return identityKey(identity) === identityKey(validated.get(header.id) ?? null) && !isLive(sessions, header.id)
                 }
-              }
-              const sourceIsCurrent = async (): Promise<boolean> => {
-                if (resources === null) return true
-                const validated = await resources.cache.capture([header.id], host)
-                return identityKey(identity) === identityKey(validated.get(header.id) ?? null)
-                  && !isLive(sessions, header.id)
-              }
-              const persist = async (
-                snapshot: unknown,
-                write?: () => Promise<unknown>,
-              ): Promise<'done' | 'stale' | 'unaccepted'> => {
-                if (resources === null) {
-                  await writeBack(write)
+                const persist = async (snapshot: unknown): Promise<'done' | 'stale' | 'unaccepted'> => {
+                  if (resources === null) return 'done'
+                  if (!(await sourceIsCurrent())) return 'stale'
+                  const facts = headerFactsOf(log.header as unknown as Record<string, unknown>)
+                  if (facts !== null) {
+                    const session = materializedSessionOf(facts.id, facts, `C${identityKey(identity)}`, snapshot as { values?: unknown; asOfSeq?: unknown })
+                    if (session.materialization !== undefined && !(await resources.cache.save([{ session, identity }]))) return 'unaccepted'
+                  }
                   return 'done'
                 }
-                if (!await sourceIsCurrent()) return 'stale'
-                await writeBack(write)
-                const facts = headerFactsOf(log.header as unknown as Record<string, unknown>)
-                if (facts !== null) {
-                  const session = materializedSessionOf(facts.id, facts, `C${identityKey(identity)}`, snapshot as { values?: unknown; asOfSeq?: unknown })
-                  if (session.materialization !== undefined
-                    && !await resources.cache.save([{ session, identity }])) return 'unaccepted'
-                }
-                return 'done'
-              }
-              if (log.events.length > WORKER_FOLD_MIN_EVENTS && !cancelled() && resources !== null) {
-                const facts = headerFactsOf(header as unknown as Record<string, unknown>)
-                /* v8 ignore next 1 */
-                if (facts !== null) {
-                  try {
-                    const folded1 = await resources.pool.fold(resources.config, log.events)
-                    if (cancelled()) return 'aborted' as const
-                    const persisted = await persist({
-                      asOfSeq: log.events.at(-1)?.seq ?? -1,
-                      values: {
-                        contextTimeline: folded1.timeline,
-                        contextActivity: folded1.activity,
-                        ...(folded1.title === undefined ? {} : { title: folded1.title }),
-                        sessionListMetadata: {
-                          blank: folded1.blank,
-                          ...(folded1.lastPromptAt > 0 ? { lastPromptAt: folded1.lastPromptAt } : {}),
-                        },
-                      },
-                    })
-                    if (persisted === 'done') {
-                      workerWallMs = pacing.now() - started
-                      viaWorker = true
-                      return persisted
+                if (log.events.length > WORKER_FOLD_MIN_EVENTS && !cancelled() && resources !== null) {
+                  const facts = headerFactsOf(header as unknown as Record<string, unknown>)
+                  /* v8 ignore next 1 */
+                  if (facts !== null) {
+                    try {
+                      const folded1 = await resources.pool.fold(resources.config, log.events)
+                      if (cancelled()) return 'aborted' as const
+                      const persisted = await persist(overviewSnapshotOf(folded1, log.events))
+                      if (persisted === 'done') {
+                        workerWallMs = pacing.now() - started
+                        viaWorker = true
+                        return persisted
+                      }
+                      if (persisted === 'stale') return persisted
+                    } catch (error) {
+                      if (cancelled()) return 'aborted' as const
+                      ctx.logger.warn(`dsh-context: worker fold for "${header.id}" failed; folding on the host thread instead (${messageOf(error)})`)
                     }
-                    if (persisted === 'stale') return persisted
-                  } catch (error) {
-                    if (cancelled()) return 'aborted' as const
-                    ctx.logger.warn(`dsh-context: worker fold for "${header.id}" failed; folding on the host thread instead (${messageOf(error)})`)
                   }
                 }
-              }
-              if (sliceFaces !== null && log.events.length > SLICE_EVENTS) {
-                const budgetMs = pacing.sliceBudgetMs ?? BLOCK_BUDGET_MS
-                const sliced = await coldSnapshotSliced(sliceFaces, sessions, log, abort.signal, rest, pacing.now, budgetMs)
-                slicedWorkMs = sliced.workMs
-                return sliced.outcome === 'done' ? await persist(sliced.snapshot, sliced.write) : sliced.outcome
-              }
-              if (!await sourceIsCurrent()) return 'stale' as const
-              const snapshot = (cache as unknown as ProjectionCacheLike).coldSnapshot(log.header, log.inheritedEventCount, log.events)
-              return await persist(snapshot)
-            }, { priority: 'background' })
+                if (sliceFaces !== null && log.events.length > SLICE_EVENTS) {
+                  const budgetMs = pacing.sliceBudgetMs ?? BLOCK_BUDGET_MS
+                  const sliced = await coldSnapshotSliced(sliceFaces, log, abort.signal, rest, pacing.now, budgetMs)
+                  slicedWorkMs = sliced.workMs
+                  return sliced.outcome === 'done' ? await persist(sliced.snapshot) : sliced.outcome
+                }
+                if (!(await sourceIsCurrent())) return 'stale' as const
+                if (coldSnapshot !== undefined) return await persist(coldSnapshot(log.header, log.inheritedEventCount, log.events))
+                return await persist(overviewSnapshotOf(foldOverview(options.config as Config, log.events), log.events))
+              },
+              { priority: 'background' },
+            )
             if (admitted === undefined) {
               paused = true
               break
@@ -674,10 +576,8 @@ export function watchActivityBackfill(
               cacheLimited = true
               break
             }
-            if (admitted === 'done') {
-              folded++
-              noteFolded(header.id, viaWorker)
-            }
+            folded++
+            noteFolded(header.id, viaWorker)
             if (workerWallMs > 0) slicedWorkMs = workerWallMs
             pass.covered++
           } catch (error: unknown) {
@@ -705,39 +605,34 @@ export function watchActivityBackfill(
           if (complete) {
             retryAttempt = 0
             clearRetry()
-          } else {
-            queueRetry()
-          }
-          if (changed) {
-            try { options.onChange?.() } catch {}
-          }
+          } else queueRetry()
+          if (changed)
+            try {
+              options.onChange?.()
+            } catch {}
         }
       }
       if (folded > 0) ctx.logger.info(`dsh-context: projection rows backfilled for ${folded} session(s)`)
-      if (cacheLimited) {
-        ctx.logger.info('dsh-context: projection backfill paused because the overview cache could not accept a record; another pass is required')
-      } else if (paused && !sourceChanged) {
-        ctx.logger.info(`dsh-context: projection backfill stopped early under heap pressure (${options.autoStart === true ? 'remaining sessions retry in the background' : 'remaining sessions refold on their next live activity'})`)
-      }
-      if (sourceChanged) {
-        ctx.logger.info('dsh-context: projection backfill stopped after a durable source changed during a fold')
-      }
-      if (pass.unsupported > 0) {
-        ctx.logger.info(`dsh-context: projection backfill skipped ${pass.unsupported} session(s) (legacy log format is not migratable; sources left unchanged)`)
-      }
-      if (pass.unreadable > 0) {
-        ctx.logger.info(`dsh-context: projection backfill left ${pass.unreadable} session(s) unreadable by the host; the next pass retries them`)
-      }
+      if (cacheLimited) ctx.logger.info('dsh-context: projection backfill paused because the overview cache could not accept a record; another pass is required')
+      else if (paused && !sourceChanged)
+        ctx.logger.info(
+          `dsh-context: projection backfill stopped early under heap pressure (${options.autoStart === true ? 'remaining sessions retry in the background' : 'remaining sessions refold on their next live activity'})`,
+        )
+      if (sourceChanged) ctx.logger.info('dsh-context: projection backfill stopped after a durable source changed during a fold')
+      if (pass.unsupported > 0) ctx.logger.info(`dsh-context: projection backfill skipped ${pass.unsupported} session(s) (legacy log format is not migratable; sources left unchanged)`)
+      if (pass.unreadable > 0) ctx.logger.info(`dsh-context: projection backfill left ${pass.unreadable} session(s) unreadable by the host; the next pass retries them`)
     }
     launch = () => {
-      void run().catch((error: unknown) => {
-        if (!abort.signal.aborted) ctx.logger.warn(`dsh-context: projection backfill stopped early (${messageOf(error)})`)
-        queueRetry()
-      }).finally(() => {
-        running = false
-        coverage.running = false
-        startIfIdle()
-      })
+      void run()
+        .catch((error: unknown) => {
+          if (!abort.signal.aborted) ctx.logger.warn(`dsh-context: projection backfill stopped early (${messageOf(error)})`)
+          queueRetry()
+        })
+        .finally(() => {
+          running = false
+          coverage.running = false
+          startIfIdle()
+        })
     }
     startIfIdle()
     return () => {
@@ -746,26 +641,26 @@ export function watchActivityBackfill(
     }
   })
 
-  if (options.autoStart === true) ctx.effect(() => {
-    cancelDisposed = ctx.on('session/disposed', requestFreshPass)
-    const ready = asRecord(ctx.get('appReady'))
-    if (ready !== null && typeof ready.onReady === 'function') {
-      try {
-        const disposer = (ready.onReady as (listener: () => void) => unknown)(requestFreshPass)
-        if (typeof disposer === 'function') cancelStartup = disposer as () => void
-      } catch {
-        requestFreshPass()
+  if (options.autoStart === true) {
+    ctx.effect(() => {
+      cancelDisposed = ctx.on('session/disposed', requestFreshPass)
+      const ready = asRecord(ctx.get('appReady'))
+      if (ready !== null && typeof ready.onReady === 'function') {
+        try {
+          const disposer = (ready.onReady as (listener: () => void) => unknown)(requestFreshPass)
+          if (typeof disposer === 'function') cancelStartup = disposer as () => void
+        } catch {
+          requestFreshPass()
+        }
+      } else requestFreshPass()
+      return () => {
+        cancelDisposed?.()
+        cancelDisposed = null
+        cancelStartup?.()
+        cancelStartup = null
       }
-    } else {
-      requestFreshPass()
-    }
-    return () => {
-      cancelDisposed?.()
-      cancelDisposed = null
-      cancelStartup?.()
-      cancelStartup = null
-    }
-  }, 'dsh-context: startup backfill')
+    }, 'dsh-context: startup backfill')
+  }
 
   function disposeAll(): void {
     disposed = true

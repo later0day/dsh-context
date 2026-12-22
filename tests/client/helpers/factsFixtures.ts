@@ -40,10 +40,6 @@ export function storeOf(
   return new DetailStore(fetchers, 0)
 }
 
-export function legacyStoreOf(
-  readCore: () => Promise<unknown>,
-  readLegacy: () => Promise<unknown>,
-  readPart: (part: FactPart, window: unknown) => Promise<unknown> = async () => null,
-): DetailStore {
+export function legacyStoreOf(readCore: () => Promise<unknown>, readLegacy: () => Promise<unknown>, readPart: (part: FactPart, window: unknown) => Promise<unknown> = async () => null): DetailStore {
   return storeOf(readCore, readPart, undefined, readLegacy)
 }

@@ -29,9 +29,7 @@ export function reply(value: unknown): Response {
 }
 
 export function revisionOf(observation: unknown): string | undefined {
-  const revision = observation !== null && typeof observation === 'object'
-    ? (observation as { revision?: unknown }).revision
-    : undefined
+  const revision = observation !== null && typeof observation === 'object' ? (observation as { revision?: unknown }).revision : undefined
   return typeof revision === 'string' && revision !== '' ? revision : undefined
 }
 
@@ -55,18 +53,24 @@ export function observeOf(ctx: Context): ObserveSession | undefined {
 
 export function leaseOf(observation: unknown): () => void {
   const dispose = (observation as { [Symbol.dispose]?: unknown } | null | undefined)?.[Symbol.dispose]
-  return typeof dispose === 'function' ? () => { dispose.call(observation) } : () => {}
+  return typeof dispose === 'function'
+    ? () => {
+        dispose.call(observation)
+      }
+    : () => {}
 }
 
 export function mountPostRoute(mount: PostRouteMount): unknown {
   const { ctx, deps, path, label, gate } = mount
-  return ctx.inject(deps, (c) => {
+  return ctx.inject(deps, c => {
     const fetch = mount.handler(c)
     if (fetch === undefined) return
     const connection = c.get('connection') as ConnectionHostFace | undefined
     if (!registerPostRoute(c, connection, path, fetch, label)) return
     if (gate === undefined) return
     gate.live = true
-    return () => { gate.live = false }
+    return () => {
+      gate.live = false
+    }
   })
 }

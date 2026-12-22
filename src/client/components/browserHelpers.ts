@@ -1,4 +1,4 @@
-import { pricedSystemsOf, type Assembled } from '../../shared/assemble'
+import { listedSystemsOf, type Assembled } from '../../shared/assemble'
 import type { Category, RequestRecord, SurfaceNode, SystemPromptNode } from '../../shared/types'
 import type { DefaultDeltaBase } from '../settings'
 import type { RowKind } from './browserNodes'
@@ -11,12 +11,15 @@ export interface CatFocus {
 }
 
 export function systemRowsOf(systems: readonly SystemPromptNode[], aggregate: SystemPromptNode | null): SystemPromptNode[] {
-  const rows = pricedSystemsOf(systems)
+  const rows = listedSystemsOf(systems)
   return rows.length > 0 ? rows : aggregate !== null ? [aggregate] : []
 }
 
 export function systemOrdinalOf(systems: readonly SystemPromptNode[], sys: SystemPromptNode): number {
-  return Math.max(0, pricedSystemsOf(systems).findIndex(node => node.seq === sys.seq))
+  return Math.max(
+    0,
+    listedSystemsOf(systems).findIndex(node => node.seq === sys.seq),
+  )
 }
 
 export function countOf(asm: Assembled, byCat: Partial<Record<Category, SurfaceNode[]>>, c: string): number {
@@ -30,11 +33,7 @@ export function lastOfTurn(requests: readonly RequestRecord[], turn: number): Re
   return null
 }
 
-export function baseRequestOf(
-  requests: readonly RequestRecord[],
-  req: RequestRecord | null,
-  base: DefaultDeltaBase,
-): RequestRecord | null {
+export function baseRequestOf(requests: readonly RequestRecord[], req: RequestRecord | null, base: DefaultDeltaBase): RequestRecord | null {
   if (req === null) {
     const last = requests.length > 0 ? requests[requests.length - 1] : null
     if (last === null) return null
@@ -46,9 +45,7 @@ export function baseRequestOf(
 }
 
 export function findRowByKey(root: HTMLElement, key: string): HTMLElement | null {
-  for (const row of root.querySelectorAll<HTMLElement>('[data-lc-key]')) {
-    if (row.dataset.lcKey === key) return row
-  }
+  for (const row of root.querySelectorAll<HTMLElement>('[data-lc-key]')) if (row.dataset.lcKey === key) return row
   return null
 }
 
@@ -85,20 +82,24 @@ export function stepPickOptionsOf(
       let idx = count - 1
       while (low <= high) {
         const mid = (low + high) >> 1
-        if (requests[mid].seq >= selSeq) { idx = mid; high = mid - 1 } else low = mid + 1
+        if (requests[mid].seq >= selSeq) {
+          idx = mid
+          high = mid - 1
+        } else low = mid + 1
       }
       from = Math.max(0, idx - (STEP_PICK_MAX >> 1))
     }
   }
-  return [live, ...requests.slice(from, from + STEP_PICK_MAX).map(optionOf).reverse()]
+  return [
+    live,
+    ...requests
+      .slice(from, from + STEP_PICK_MAX)
+      .map(optionOf)
+      .reverse(),
+  ]
 }
 
-export function stepPickMatchesOf(
-  requests: readonly RequestRecord[],
-  query: string,
-  live: StepPickOption,
-  optionOf: (request: RequestRecord) => StepPickOption,
-): StepPickOption[] {
+export function stepPickMatchesOf(requests: readonly RequestRecord[], query: string, live: StepPickOption, optionOf: (request: RequestRecord) => StepPickOption): StepPickOption[] {
   const q = query.trim().toLowerCase()
   const out: StepPickOption[] = stepMatches(live, q) ? [live] : []
   for (let i = requests.length - 1; i >= 0 && out.length < STEP_PICK_MAX; i--) {
@@ -112,11 +113,9 @@ export const nodeEstimateSize = (): number => 30
 
 export function stepStampOf(requests: RequestRecord[]): (itemSeq: number) => { turn: number; step: number } | null {
   const sorted = requests.slice().sort((a, b) => a.seq - b.seq)
-  return (itemSeq) => {
+  return itemSeq => {
     for (const r of sorted) {
-      if (r.seq > itemSeq) {
-        return typeof r.turn === 'number' && typeof r.step === 'number' ? { turn: r.turn, step: r.step } : null
-      }
+      if (r.seq > itemSeq) return typeof r.turn === 'number' && typeof r.step === 'number' ? { turn: r.turn, step: r.step } : null
     }
     return null
   }

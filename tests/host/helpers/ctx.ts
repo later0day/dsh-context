@@ -41,7 +41,11 @@ interface ConnectionLike {
 
 const noop = (): void => {}
 
-export function connectionOf(register: (route: FakeRoute) => unknown = () => { noop() }): { fetch: { register: (route: FakeRoute) => unknown } } {
+export function connectionOf(
+  register: (route: FakeRoute) => unknown = () => {
+    noop()
+  },
+): { fetch: { register: (route: FakeRoute) => unknown } } {
   return { fetch: { register } }
 }
 
@@ -108,7 +112,9 @@ export function fakeCtx(services: object, options: FakeCtxOptions = {}): FakeCtx
     captured,
     routes,
     disposers,
-    emit: (event, ...args) => { ctx.emit(event, ...args) },
+    emit: (event, ...args) => {
+      ctx.emit(event, ...args)
+    },
     dispose() {
       for (const dispose of disposers.splice(0)) dispose()
     },
@@ -128,24 +134,21 @@ export interface Observing {
 export function observing(events: unknown, over: Record<string, unknown> = {}): Observing {
   let disposed = 0
   return {
-    observeSession: () => Promise.resolve({
-      events,
-      ...over,
-      [Symbol.dispose]() { disposed++ },
-    }),
+    observeSession: () =>
+      Promise.resolve({
+        events,
+        ...over,
+        [Symbol.dispose]() {
+          disposed++
+        },
+      }),
     wasDisposed: () => disposed > 0,
     disposeCount: () => disposed,
   }
 }
 
 export function observationOf(events: readonly unknown[], over: Record<string, unknown> = {}): Record<string, unknown> {
-  return {
-    source: 'live',
-    cursor: events.length === 0 ? -1 : (events[events.length - 1] as { seq?: number } | undefined)?.seq ?? -1,
-    events,
-    [Symbol.dispose]: noop,
-    ...over,
-  }
+  return { source: 'live', cursor: events.length === 0 ? -1 : ((events[events.length - 1] as { seq?: number } | undefined)?.seq ?? -1), events, [Symbol.dispose]: noop, ...over }
 }
 
 function postRequest(path: string, body?: unknown): Request {
@@ -158,12 +161,12 @@ function postRequest(path: string, body?: unknown): Request {
 
 export async function postJson(captured: { fetch?: RouteFetch }, path: string, body?: unknown): Promise<Record<string, unknown>> {
   const response = await captured.fetch!(postRequest(path, body))
-  return await response.json() as Record<string, unknown>
+  return (await response.json()) as Record<string, unknown>
 }
 
 export async function responseJson(captured: { fetch?: RouteFetch }): Promise<Record<string, unknown>> {
   const response = await captured.fetch!(postRequest('/'))
-  return await response.json() as Record<string, unknown>
+  return (await response.json()) as Record<string, unknown>
 }
 
 interface ConnectionProbe {
@@ -181,15 +184,25 @@ export function connectionProbe(services: object = {}): ConnectionProbe {
       lookups++
     },
   })
-  const fake = fakeCtx({
-    sessionQuery: { listSessions: async () => [] },
-    sessions: { get: () => {} },
-    sessionProjectionCache: { cachedSnapshot: () => {} },
-    sessionProjections: { snapshot: () => {} },
-    ...services,
-    connection: { fetch },
-  }, { captureRoutes: false })
-  return { ctx: fake.ctx, registerLookups: () => lookups, routes: fake.routes, dispose: () => { fake.dispose() } }
+  const fake = fakeCtx(
+    {
+      sessionQuery: { listSessions: async () => [] },
+      sessions: { get: () => {} },
+      sessionProjectionCache: { cachedSnapshot: () => {} },
+      sessionProjections: { snapshot: () => {} },
+      ...services,
+      connection: { fetch },
+    },
+    { captureRoutes: false },
+  )
+  return {
+    ctx: fake.ctx,
+    registerLookups: () => lookups,
+    routes: fake.routes,
+    dispose: () => {
+      fake.dispose()
+    },
+  }
 }
 
 export function assertNoRoute(probe: ConnectionProbe): void {

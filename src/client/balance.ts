@@ -33,16 +33,13 @@ export function platformBalanceOf(value: unknown): PlatformBalance | null {
       const total = amountOf(entry.total)
       const granted = amountOf(entry.granted)
       const toppedUp = amountOf(entry.toppedUp)
-      if (typeof currency !== 'string' || currency === ''
-        || total === null || granted === null || toppedUp === null) continue
+      if (typeof currency !== 'string' || currency === '' || total === null || granted === null || toppedUp === null) continue
       balances.push({ currency, total, granted, toppedUp })
     } catch {
       continue
     }
   }
-  return balances.length > 0
-    ? { isAvailable: data.isAvailable === true, balances }
-    : null
+  return balances.length > 0 ? { isAvailable: data.isAvailable === true, balances } : null
 }
 
 function armOf(value: unknown): PlatformBalance | null {
@@ -60,13 +57,16 @@ export function platformBalancesOf(value: unknown): PlatformBalances | null {
   return { account: armOf(data.account), api: armOf(data.api) }
 }
 
-export function balanceEntryOf(
-  balance: PlatformBalance | null | undefined,
-  currency: 'cny' | 'usd',
-): PlatformBalanceEntry | null {
-  if (balance === null || balance === undefined || balance.balances.length === 0) return null
-  const want = currency === 'cny' ? 'CNY' : 'USD'
-  return balance.balances.find(entry => entry.currency === want) ?? balance.balances[0]
+const CURRENCY_RANKS: Record<string, number> = { CNY: 0, USD: 1 }
+const OTHER_RANK = 2
+
+function rankOf(entry: PlatformBalanceEntry): number {
+  return CURRENCY_RANKS[entry.currency] ?? OTHER_RANK
+}
+
+export function balanceEntriesOf(balance: PlatformBalance | null | undefined): PlatformBalanceEntry[] {
+  if (balance === null || balance === undefined) return []
+  return balance.balances.slice().sort((left, right) => rankOf(left) - rankOf(right))
 }
 
 let cached: PlatformBalances | null = null
@@ -79,7 +79,7 @@ function storageFn(): StorageFace | null {
   if (storage !== undefined) return storage
   try {
     const found: unknown = globalThis.localStorage
-    storage = found === null || found === undefined ? null : found as StorageFace
+    storage = found === null || found === undefined ? null : (found as StorageFace)
   } catch {
     storage = null
   }
@@ -107,8 +107,7 @@ function storedBalances(): PlatformBalances | null {
 function rememberBalances(value: PlatformBalances | null): void {
   try {
     storageFn()?.setItem(STORAGE_KEY, JSON.stringify({ at: Date.now(), balances: value }))
-  } catch {
-  }
+  } catch {}
 }
 
 async function readRoute(): Promise<PlatformBalances | null> {
@@ -136,7 +135,6 @@ export function resetPlatformBalances(): void {
   landingCallbacks.clear()
   try {
     storageFn()?.removeItem(STORAGE_KEY)
-  } catch {
-  }
+  } catch {}
   storage = undefined
 }

@@ -35,29 +35,26 @@ export function useBrowserDelta(input: BrowserDeltaInput): BrowserDelta {
     let cancelled = false
     setDeltaRead(null)
     void fetchDelta(seq, baseSeq).then(
-      (value) => { if (!cancelled) setDeltaRead({ key: deltaKey, value }) },
-      () => { if (!cancelled) setDeltaRead({ key: deltaKey, value: null }) },
+      value => {
+        if (!cancelled) setDeltaRead({ key: deltaKey, value })
+      },
+      () => {
+        if (!cancelled) setDeltaRead({ key: deltaKey, value: null })
+      },
     )
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
   }, [fetchDelta, seq, baseSeq, noFetch, deltaKey])
   const settled = deltaRead?.key === deltaKey
   const hostDelta = settled ? deltaRead.value : null
   const inc = useMemo(() => (hostDelta === null ? null : incrementOfDelta(hostDelta)), [hostDelta])
-  const view = useMemo<Assembled | null>(() => (hostDelta === null || seq === null
-    ? null
-    : {
-      live: false,
-      header: hostDelta.viewHeader,
-      system: hostDelta.viewSystem,
-      systems: hostDelta.viewSystems,
-      nodes: hostDelta.viewNodes,
-      missingLive: 0,
-      approximate: false,
-    }), [hostDelta, seq])
-  return {
-    view,
-    pending: !noFetch && !settled,
-    approximate: hostDelta === null && (localView.approximate || prevView?.approximate === true),
-    diff: inc ?? (noFetch || settled ? localDiff : null),
-  }
+  const view = useMemo<Assembled | null>(
+    () =>
+      hostDelta === null || seq === null
+        ? null
+        : { live: false, header: hostDelta.viewHeader, system: hostDelta.viewSystem, systems: hostDelta.viewSystems, nodes: hostDelta.viewNodes, missingLive: 0, approximate: false },
+    [hostDelta, seq],
+  )
+  return { view, pending: !noFetch && !settled, approximate: hostDelta === null && (localView.approximate || prevView?.approximate === true), diff: inc ?? (noFetch || settled ? localDiff : null) }
 }

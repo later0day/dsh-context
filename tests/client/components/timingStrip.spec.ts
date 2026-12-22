@@ -1,10 +1,10 @@
-import { act, createElement as h } from 'react'
 import assert from 'node:assert/strict'
+import { act, createElement as h } from 'react'
 import { describe, test } from 'vitest'
-import type { TimingSpan } from '../../../src/shared/types'
 import { makeTimingStrip, timingGradientOf } from '../../../src/client/components/timingStrip'
-import { flush, makeKit, mount, query, queryAll, hover, unhover } from '../helpers/kit'
-import { SPANS, timeOf } from './statsFixtures'
+import type { TimingSpan } from '../../../src/shared/types'
+import { assertElementAttribute, assertElementHasClasses, assertElementCount, assertElementText, assertTextIncludesAll, flush, makeKit, mount, query, queryAll, hover, unhover } from '../helpers/kit'
+import { SPANS, TURN_REQUESTS, timeOf } from './statsFixtures'
 
 const kit = makeKit()
 const Strip = makeTimingStrip(kit)
@@ -20,25 +20,47 @@ describe('TimingStrip', () => {
     assert.equal(segs.length, 5)
     assert.deepEqual(leftsOf(m.container), [0, 12.5, 37.5, 50, 87.5])
     assert.deepEqual(widthsOf(m.container), [12.5, 25, 12.5, 37.5, 12.5])
-    assert.deepEqual(segs.map(s => s.style.background), [
-      'var(--color-blue-500)',
-      'var(--color-violet-500)',
-      'var(--color-pink-500)',
-      'var(--color-teal-500)',
-      'var(--color-slate-400)',
-    ])
+    assert.deepEqual(
+      segs.map(s => s.style.background),
+      ['var(--color-blue-500)', 'var(--color-violet-500)', 'var(--color-pink-500)', 'var(--color-teal-500)', 'var(--color-slate-400)'],
+    )
     const ticks = queryAll(m.container, '.lc-tstrip-tick')
-    assert.deepEqual(ticks.map(t => t.textContent), ['0', '10.0s', '20.0s', '30.0s', '40.0s'])
-    assert.deepEqual(ticks.map(t => (t).style.left), ['0%', '25%', '50%', '75%', '100%'])
+    assert.deepEqual(
+      ticks.map(t => t.textContent),
+      ['0', '10.0s', '20.0s', '30.0s', '40.0s'],
+    )
+    assert.deepEqual(
+      ticks.map(t => t.style.left),
+      ['0%', '25%', '50%', '75%', '100%'],
+    )
     assert.ok(ticks[0].className.includes('lc-tstrip-tick-first'))
     assert.ok(!ticks[2].className.includes('lc-tstrip-tick-first') && !ticks[2].className.includes('lc-tstrip-tick-last'))
     assert.ok(ticks[4].className.includes('lc-tstrip-tick-last'))
-    assert.equal(query(m.container, '.lc-tstrip').getAttribute('role'), 'img')
-    assert.equal(query(m.container, '.lc-tstrip').getAttribute('aria-label'), kit.t('timing.strip'), 'the accessible name is the localized strip description')
+    assertElementCount(m.container, '.lc-tstrip-turn', 0, 'no turn metadata leaves no turn ticks')
+    assertElementAttribute(m.container, '.lc-tstrip', 'role', 'img')
+    assertElementAttribute(m.container, '.lc-tstrip', 'aria-label', kit.t('timing.strip'), 'the accessible name is the localized strip description')
     const zh = await mount(h(makeTimingStrip(makeKit('zh')), { spans: SPANS }))
-    assert.equal(query(zh.container, '.lc-tstrip').getAttribute('aria-label'), makeKit('zh').t('timing.strip'))
+    assertElementAttribute(zh.container, '.lc-tstrip', 'aria-label', makeKit('zh').t('timing.strip'))
     await zh.unmount()
-    assert.equal(query(m.container, '.lc-bar-tip').className, 'lc-tip lc-bar-tip')
+    assertElementAttribute(m.container, '.lc-bar-tip', 'class', 'lc-tip lc-bar-tip')
+    await m.unmount()
+  })
+
+  test('turn-boundary ticks replace the quartile notches at the real cumulative turn ends', async () => {
+    const m = await mount(h(Strip, { spans: SPANS, requests: TURN_REQUESTS }))
+    const strip = query(m.container, '.lc-tstrip')
+    assert.equal(strip.children[0].className, 'lc-tstrip-axis')
+    assert.equal(strip.children[1].className, 'lc-tstrip-wrap')
+    const turns = queryAll(m.container, '.lc-tstrip-turn')
+    assert.deepEqual(
+      turns.map(t => t.style.left),
+      ['37.5%', '50%'],
+    )
+    assert.deepEqual(
+      turns.map(t => t.getAttribute('title')),
+      [kit.t('tip.turn', { t: 1, n: kit.fmt(2) }), kit.t('tip.turn1', { t: 2 })],
+    )
+    assert.equal(query(m.container, '.lc-tstrip-axis').textContent?.replace(/\s+/g, ''), '010.0s20.0s30.0s40.0s', 'no visible turn numerals')
     await m.unmount()
   })
 
@@ -48,25 +70,35 @@ describe('TimingStrip', () => {
     const m = await mount(h(Strip, { spans }))
     const wrapper = queryAll(m.container, '.lc-tstrip-fill')
     assert.equal(wrapper.length, 1)
-    assert.ok(wrapper[0].className.includes('animate-lc-stacked-in'))
-    assert.ok(wrapper[0].className.includes('motion-reduce:animate-none'))
+    assertTextIncludesAll(wrapper[0].className, ['animate-lc-stacked-in', 'motion-reduce:animate-none'])
     assert.equal(wrapper[0].querySelectorAll('.lc-tstrip-seg').length, 300)
-    assert.deepEqual(queryAll(m.container, '.lc-tstrip-seg').filter(s => s.className.includes('animate-')), [])
+    assert.deepEqual(
+      queryAll(m.container, '.lc-tstrip-seg').filter(s => s.className.includes('animate-')),
+      [],
+    )
     await m.unmount()
   })
 
   test('a span hover floats its tip and relays the kind; hairline ends pin 10% inward; an inert strip still floats its own tip', async () => {
     let relayed: string | null = 'unset'
-    const m = await mount(h(Strip, { spans: SPANS, hoverKey: null, onHoverKey: (k) => { relayed = k } }))
+    const m = await mount(
+      h(Strip, {
+        spans: SPANS,
+        hoverKey: null,
+        onHoverKey: k => {
+          relayed = k
+        },
+      }),
+    )
     await hover(segsOf(m.container)[1])
     assert.equal(relayed, 'reasoning')
     const tip = query(m.container, '.lc-bar-tip')
     assert.ok(tip.className.includes('lc-bar-tip-on'))
     assert.equal(tip.textContent, `Reasoning 10.0s · ${timeOf(6_000)}`)
-    assert.equal((tip).style.left, '25%')
+    assert.equal(tip.style.left, '25%')
     await unhover(query(m.container, '.lc-tstrip-bar'))
     assert.equal(relayed, null)
-    assert.equal(query(m.container, '.lc-bar-tip').className, 'lc-tip lc-bar-tip')
+    assertElementAttribute(m.container, '.lc-bar-tip', 'class', 'lc-tip lc-bar-tip')
 
     await hover(segsOf(m.container)[0])
     assert.equal(query(m.container, '.lc-bar-tip').style.left, '10%')
@@ -77,9 +109,9 @@ describe('TimingStrip', () => {
 
     const inert = await mount(h(Strip, { spans: SPANS }))
     await hover(segsOf(inert.container)[3])
-    assert.equal(query(inert.container, '.lc-bar-tip').textContent, `Tool runs 15.0s · ${timeOf(26_000)}`)
+    assertElementText(inert.container, '.lc-bar-tip', `Tool runs 15.0s · ${timeOf(26_000)}`)
     await unhover(query(inert.container, '.lc-tstrip-bar'))
-    assert.equal(query(inert.container, '.lc-bar-tip').className, 'lc-tip lc-bar-tip')
+    assertElementAttribute(inert.container, '.lc-bar-tip', 'class', 'lc-tip lc-bar-tip')
     await inert.unmount()
   })
 
@@ -90,8 +122,8 @@ describe('TimingStrip', () => {
     assert.equal(on.length, 2)
     assert.equal(on[0], segsOf(m.container)[0])
     assert.equal(on[1], segsOf(m.container)[5])
-    assert.ok(query(m.container, '.lc-tstrip-bar').className.includes('lc-tstrip-dim'))
-    assert.equal(query(m.container, '.lc-bar-tip').className, 'lc-tip lc-bar-tip')
+    assertElementHasClasses(m.container, '.lc-tstrip-bar', ['lc-tstrip-dim'])
+    assertElementAttribute(m.container, '.lc-bar-tip', 'class', 'lc-tip lc-bar-tip')
     await m.unmount()
   })
 
@@ -99,24 +131,34 @@ describe('TimingStrip', () => {
     const spans: TimingSpan[] = []
     for (let i = 0; i < 700; i++) spans.push({ kind: i % 2 === 0 ? 'ttft' : 'tools', start: i * 1_000, end: i * 1_000 + 500 })
     let relayed: string | null = 'unset'
-    const m = await mount(h(Strip, { spans, onHoverKey: (k) => { relayed = k } }))
+    const m = await mount(
+      h(Strip, {
+        spans,
+        onHoverKey: k => {
+          relayed = k
+        },
+      }),
+    )
     assert.equal(segsOf(m.container).length, 0)
     const bar = query(m.container, '.lc-tstrip-bar')
-    await act(async () => { bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 10 })) })
-    await flush()
-    assert.equal(queryAll(m.container, '.lc-bar-tip-on').length, 0)
-    Object.defineProperty(bar, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({ left: 0, top: 0, width: 1_000, height: 12, right: 1_000, bottom: 12 }),
+    await act(async () => {
+      bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 10 }))
     })
-    await act(async () => { bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 500 })) })
+    await flush()
+    assertElementCount(m.container, '.lc-bar-tip-on', 0)
+    Object.defineProperty(bar, 'getBoundingClientRect', { configurable: true, value: () => ({ left: 0, top: 0, width: 1_000, height: 12, right: 1_000, bottom: 12 }) })
+    await act(async () => {
+      bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 500 }))
+    })
     await flush()
     assert.equal(relayed, 'ttft')
     const tip = query(m.container, '.lc-bar-tip')
     assert.ok(tip.className.includes('lc-bar-tip-on'))
     assert.ok(tip.textContent?.startsWith('TTFT 500ms'))
     assert.ok(tip.textContent?.includes(timeOf(350_000)))
-    await act(async () => { bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 1_500 })) })
+    await act(async () => {
+      bar.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: 1_500 }))
+    })
     await flush()
     assert.equal(relayed, 'tools')
     await unhover(bar)
@@ -141,7 +183,7 @@ describe('TimingStrip', () => {
     const spans: TimingSpan[] = []
     for (let i = 0; i < 700; i++) spans.push({ kind: i % 2 === 0 ? 'ttft' : 'tools', start: i * 1_000, end: i * 1_000 + 500 })
     const m = await mount(h(Strip, { spans, hoverKey: 'ttft' }))
-    assert.ok(query(m.container, '.lc-tstrip-bar').className.includes('lc-tstrip-dim'))
+    assertElementHasClasses(m.container, '.lc-tstrip-bar', ['lc-tstrip-dim'])
     const hot = query(m.container, '.lc-tstrip-gradient-hot')
     assert.ok(hot.style.background.includes('--color-blue-500'))
     await m.unmount()
@@ -151,7 +193,7 @@ describe('TimingStrip', () => {
     for (const hoverKey of ['toolarg', 'zz']) {
       const m = await mount(h(Strip, { spans: SPANS, hoverKey }))
       assert.ok(!query(m.container, '.lc-tstrip-bar').className.includes('lc-tstrip-dim'), hoverKey)
-      assert.equal(queryAll(m.container, '.lc-tstrip-seg-on').length, 0)
+      assertElementCount(m.container, '.lc-tstrip-seg-on', 0)
       await m.unmount()
     }
   })
@@ -172,7 +214,7 @@ describe('TimingStrip', () => {
 
     for (const spans of [[], hostile.slice(0, 4)]) {
       const empty = await mount(h(Strip, { spans }))
-      assert.equal(queryAll(empty.container, '.lc-tstrip').length, 0, JSON.stringify(spans.length))
+      assertElementCount(empty.container, '.lc-tstrip', 0, JSON.stringify(spans.length))
       await empty.unmount()
     }
   })

@@ -1,6 +1,6 @@
-import type { RequestRecord } from '../shared/types'
 import { plausibleTpsOf } from '../shared/tps'
-import { cacheHitRate } from './format'
+import type { RequestRecord } from '../shared/types'
+import { cacheHitRate, isBilledInput } from './format'
 
 export type TimelineMetric = 'duration' | 'tps' | 'cache'
 
@@ -40,7 +40,7 @@ export function metricMaxOf(requests: readonly RequestRecord[], metric: Timeline
   }
   let max: number | null = null
   for (const req of requests) {
-    const value = metric === 'duration' ? req.activeMs ?? null : metricValueOf(req, 'tps')
+    const value = metric === 'duration' ? (req.activeMs ?? null) : metricValueOf(req, 'tps')
     if (value === null) continue
     if (max === null || value > max) max = value
   }
@@ -49,4 +49,23 @@ export function metricMaxOf(requests: readonly RequestRecord[], metric: Timeline
 
 export function metricPercentLabel(value: number): string {
   return `${Math.round(value)}%`
+}
+
+export function zeroUnreportedCacheReads(requests: RequestRecord[]): RequestRecord[] {
+  let reportsReads = false
+  for (const req of requests) {
+    if ((req.cacheRead ?? 0) > 0) {
+      reportsReads = true
+      break
+    }
+  }
+  if (!reportsReads) return requests
+  let zeroed: RequestRecord[] | null = null
+  for (let i = 0; i < requests.length; i++) {
+    const req = requests[i]
+    if (req.cacheRead !== undefined || !isBilledInput(req.prompt ?? 0)) continue
+    zeroed ??= [...requests]
+    zeroed[i] = { ...req, cacheRead: 0 }
+  }
+  return zeroed ?? requests
 }

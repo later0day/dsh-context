@@ -17,7 +17,7 @@ export interface TimelineMilestoneBandProps {
 export function TimelineMilestoneBand(props: TimelineMilestoneBandProps): ReactElement {
   return (
     <div className="lc-milestones" role="group" aria-label={props.bandLabel}>
-      {props.items.map((item) => {
+      {props.items.map(item => {
         const group = item.group
         const active = props.activeKey === item.key
         const selected = props.selectedSeq === group.targetSeq
@@ -38,13 +38,26 @@ export function TimelineMilestoneBand(props: TimelineMilestoneBandProps): ReactE
               className="lc-ms-head"
               aria-label={props.labelOf(item)}
               aria-pressed={selected}
-              onClick={(ev) => { ev.stopPropagation(); props.onPickItem(item) }}
-              onMouseEnter={() => { props.onHoverItem(item) }}
-              onMouseMove={(ev) => { ev.stopPropagation() }}
+              onClick={ev => {
+                ev.stopPropagation()
+                props.onPickItem(item)
+              }}
+              onMouseEnter={() => {
+                props.onHoverItem(item)
+              }}
+              onMouseMove={ev => {
+                ev.stopPropagation()
+              }}
               onMouseLeave={props.onLeaveItem}
-              onFocus={(ev) => { ev.stopPropagation(); props.onHoverItem(item) }}
-              onBlur={(ev) => { ev.stopPropagation(); props.onLeaveItem() }}
-              onKeyDown={(ev) => {
+              onFocus={ev => {
+                ev.stopPropagation()
+                props.onHoverItem(item)
+              }}
+              onBlur={ev => {
+                ev.stopPropagation()
+                props.onLeaveItem()
+              }}
+              onKeyDown={ev => {
                 ev.stopPropagation()
                 if (ev.key !== 'Enter' && ev.key !== ' ') return
                 ev.preventDefault()
@@ -52,15 +65,10 @@ export function TimelineMilestoneBand(props: TimelineMilestoneBandProps): ReactE
               }}
             >
               <span className="lc-ms-flags">
-                {group.entries.slice(0, item.maxIcons).map((entry) => {
+                {group.entries.slice(0, item.maxIcons).map(entry => {
                   const count = milestoneEntryCount(entry)
                   return (
-                    <span
-                      key={entry.kind}
-                      className="lc-ms-flag"
-                      data-kind={entry.kind}
-                      style={{ '--lc-ms-c': MILESTONE_COLOR[entry.kind] } as CSSProperties}
-                    >
+                    <span key={entry.kind} className="lc-ms-flag" data-kind={entry.kind} style={{ '--lc-ms-c': MILESTONE_COLOR[entry.kind] } as CSSProperties}>
                       <MilestoneIcon kind={entry.kind} />
                       {count > 1 ? <span className="lc-ms-count">{count}</span> : null}
                     </span>

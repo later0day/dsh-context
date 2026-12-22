@@ -48,16 +48,10 @@ export function resultPatchOf(texts: string[], markers: ReturnType<typeof marker
   }
 }
 
-export function commandRecordOf(input: {
-  seq: number
-  time: number
-  tool: CommandStateRecord['tool']
-  parsed: CommandArgs & { truncated?: true }
-  turn?: unknown
-  step?: unknown
-  codeMode?: true
-  call: string
-}, headOnly = false): CommandStateRecord {
+export function commandRecordOf(
+  input: { seq: number; time: number; tool: CommandStateRecord['tool']; parsed: CommandArgs & { truncated?: true }; turn?: unknown; step?: unknown; codeMode?: true; call: string },
+  headOnly = false,
+): CommandStateRecord {
   const { parsed } = input
   const record: CommandStateRecord = {
     seq: input.seq,
@@ -88,12 +82,7 @@ export function jobCallIdOf(data: Record<string, unknown> | undefined): string |
   return typeof callId === 'string' ? callId : undefined
 }
 
-export function jobOutcomePatch(
-  prev: CommandStateRecord,
-  status: 'completed' | 'killed' | 'failed',
-  finishedAt: number,
-  detail: unknown,
-): CommandStateRecord {
+export function jobOutcomePatch(prev: CommandStateRecord, status: 'completed' | 'killed' | 'failed', finishedAt: number, detail: unknown): CommandStateRecord {
   const exit = exitOfJobDetail(detail)
   const signal = signalOfJobDetail(detail)
   const next: CommandStateRecord = {
@@ -108,12 +97,7 @@ export function jobOutcomePatch(
   return next
 }
 
-export function patchBufferedCommand(
-  st: TimelineState,
-  pending: Record<string, CommandStateRecord[]>,
-  callId: string,
-  patch: (rec: CommandStateRecord) => CommandStateRecord,
-): boolean {
+export function patchBufferedCommand(st: TimelineState, pending: Record<string, CommandStateRecord[]>, callId: string, patch: (rec: CommandStateRecord) => CommandStateRecord): boolean {
   for (const root in pending) {
     const idx = pending[root].findIndex(r => r.call === callId)
     if (idx < 0) continue

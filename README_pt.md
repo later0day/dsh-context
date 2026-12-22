@@ -17,7 +17,7 @@
 O [`dsh-context`](https://www.npmjs.com/package/dsh-context) oferece recursos completos de gerenciamento do ciclo de vida do contexto.
 - **Página Insights de contexto** — a visão geral entre sessões como um painel de primeiro nível na barra lateral (ao lado de Plugins e Tarefas de automação): faixa de KPIs com gráfico de uso de tokens/custos de 7 dias, mapa de calor de atividade, anel de composição agregada e cartões de sessão filtráveis que levam diretamente a qualquer sessão.
 - **Aba Contexto** — um painel de contexto na interface com estatísticas, composição, linha do tempo, eventos, mensagens e comandos do DeepSeek Harness.
-- **Aba Frota** — a página da família de agentes: o agente atual, seus pais e todos os subagentes, cada um com um cartão ao vivo.
+- **Aba Frota** — a página da família de agentes: contexto adicionado e uso, além do agente atual, seus pais e todos os subagentes, cada um com um cartão ao vivo.
 - **Painel Contexto** — o mesmo painel como uma aba da barra lateral direita: selecione **Contexto** na página de guia da barra lateral e o painel abre ao lado do chat, incluindo a rede de agentes.
 - **Comando `/context`** — o comando de barra mostra o modelo de contexto para a composição atual e a evolução recente do contexto.
 
@@ -77,7 +77,7 @@ Cinco superfícies, uma história — o que seu agente está carregando, como ch
 | --- | --- |
 | **Página Insights de contexto** | Todas as sessões em uma visão: uso, custo, acerto de cache, atividade diária e perfis de contexto por sessão — filtrados por intervalo, dia, grupo ou pesquisa, com um clique para entrar. |
 | **Aba Contexto** | O painel completo: estatísticas, composição, linha do tempo por requisição, eventos, atividade de arquivos e execuções de comandos — em cada sessão. |
-| **Aba Frota** | A rede de agentes: o agente atual, seus pais e todos os subagentes, ao vivo. |
+| **Aba Frota** | Contexto adicionado e uso de tokens, rede de agentes, colaboração entre agentes, tarefas e eventos. |
 | **Comando `/context`** | Um modal centralizado com a mesma composição e o mesmo navegador de contexto, sem sair do chat. |
 | **Cartão de preferências** | Padrões por usuário: a entrada do painel, o intervalo dos Insights, os padrões de linha do tempo e ordenação, e o prefixo/sufixo do prompt do sistema adicionados em torno de cada sessão. |
 
@@ -146,7 +146,7 @@ Uma barra empilhada de seis cores comparada à janela completa do modelo (as dua
 Uma barra empilhada por requisição ao modelo — mais detalhada que por mensagem — para acompanhar o crescimento da janela turno a turno:
 
 - **✨ Resumo da etapa** — três linhas em linguagem simples sob o gráfico: **Usuário** recupera a mensagem que abriu o turno, **Entrada** lista o que acabou de entrar (normalmente os resultados anteriores das ferramentas), **Resposta** mostra a resposta e/ou as ferramentas chamadas. Clique em uma linha para abrir exatamente essa mensagem no Navegador de contexto.
-- **Bandeiras de eventos** — compactação, poda, injeção de habilidade, criação de subagente, interação entre agentes e troca de modelo, criação/conclusão de objetivo e tarefa de equipe, adição/conclusão de tarefa, perguntas ao usuário, além do passo mais longo e do maior salto de contexto, exibem seu próprio ícone no passo correspondente; um mastro tracejado desce até a linha de base, passe o cursor para ler e clique para abrir o passo. Na visão geral, eventos próximos se agrupam em uma bandeira agregada que volta direto ao seu passo.
+- **Bandeiras de eventos** — compactação, poda, injeção de habilidade, criação de subagente, interação entre agentes e troca de modelo, criação/conclusão de objetivo e tarefa de equipe, adição/conclusão de tarefa, perguntas ao usuário, uso do computador, além do passo mais longo e do maior salto de contexto, exibem seu próprio ícone no passo correspondente; um mastro tracejado desce até a linha de base, passe o cursor para ler e clique para abrir o passo. Na visão geral, eventos próximos se agrupam em uma bandeira agregada que volta direto ao seu passo.
 - **Leia do seu jeito** — granularidade **Etapa / Turno**, **Total** (composição cumulativa) ou **Delta** (mudança com sinal de cada requisição), e rolagem lateral por toda a sessão. No modo Delta, o crescimento se acumula acima da linha de base e uma compactação mergulha abaixo dela:
 
 ![Linha do tempo do contexto no modo Delta](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/history-delta.png)
@@ -210,11 +210,22 @@ Cada execução de shell e código com seu status, tempo de execução e marca d
 
 ## 🚢 A aba Frota
 
-Abra qualquer sessão e clique na aba **Frota** (à direita de **Contexto**) — a família de agentes em uma página própria: uma faixa de resumo, os cartões **Rede de agentes** e **Colaboração entre agentes**, e abaixo **Tarefas de trabalho em equipe** e **Inspeção de eventos**.
+Abra qualquer sessão e clique na aba **Frota** (à direita de **Contexto**) — a família de agentes em uma página própria: uma faixa de resumo, o cartão **Linha do tempo da frota**, os cartões **Rede de agentes** e **Colaboração entre agentes**, e abaixo **Tarefas de trabalho em equipe** e **Inspeção de eventos**.
 
-![A página Frota para uma equipe de seis agentes: resumo da frota, Rede de agentes, Colaboração entre agentes, Tarefas de trabalho em equipe e Inspeção de eventos](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
+![A página Frota para uma equipe de seis agentes: resumo da frota, linha do tempo da frota, Rede de agentes, Colaboração entre agentes, Tarefas de trabalho em equipe e Inspeção de eventos](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-overview.png)
 
 A faixa de resumo conta agentes, agentes em execução, itens de trabalho e mensagens. Escolher um agente no grafo ou em uma faixa restringe a visão de colaboração a esse agente, então a página responde por um membro de cada vez.
+
+### 📈 Linha do tempo da frota — crescimento e gasto em um só lugar
+
+![Linha do tempo da frota: o gráfico à esquerda mostra o contexto adicionado do agente atual e dos demais agentes empilhados, e o registro à direita lista o uso total de tokens por agente](https://cdn.jsdelivr.net/gh/bowenliang123/dsh-context@main/docs/fleet-context-increment.png)
+
+O cartão superior une o crescimento do contexto da família ao total de tokens usado por cada agente:
+
+- **Contexto adicionado, não uso faturado** — o gráfico à esquerda traça quanto o contexto do prompt de cada pedido cresceu em relação ao anterior (o primeiro pedido conta integralmente; quedas por compactação são ignoradas). O agente atual ocupa a faixa superior e os demais são empilhados abaixo; os rótulos somam as adições, os passos e o pico de um único intervalo de cada lado.
+- **Tempo ativo compartilhado** — o eixo X segue a união dos intervalos de etapas ativas de todos os agentes, conta o tempo simultâneo uma única vez e remove os períodos em que toda a família está ociosa; intervalos muito longos agrupam vários minutos em faixas maiores.
+- **Registro de uso por padrão** — o registro à direita lista o uso total de tokens por agente na mesma base dos cartões da Rede de agentes (o contexto é recontado em cada pedido, incluindo saída e cache). Ao passar o mouse por um intervalo, o registro muda para o contexto adicionado naquele intervalo; clique para fixá-lo e clique novamente para voltar.
+- **Eventos e seleção vinculados** — as bandeiras de delegação e relatório na linha do tempo abrem o evento correspondente; os chips de onda destacam os agentes de uma onda de delegação. Clicar em uma linha do registro ou em uma camada empilhada seleciona esse agente em toda a página Frota. Se a atualização falhar, os últimos dados são mantidos e a opção Tentar novamente aparece; quando só há o agente atual, as faixas dos demais são recolhidas.
 
 ### 🕸 Rede de agentes — o retrato da família
 
@@ -258,7 +269,7 @@ Os botões de predefinição dos Insights de contexto gravam a escolha como padr
 
 - **Pegada do cache** — o plugin salva checkpoints apenas de um resumo compacto por sessão (composição, contagens, custo/tempo, informações do modelo) no cache de projeção do dsh; os detalhes pesados por evento (texto das superfícies, detalhamentos de requisições, operações de arquivos, programas de comandos, intervalos) são reconstituídos a partir do log durável quando um painel precisa deles, para que o cache permaneça pequeno mesmo em sessões longas. As visualizações de detalhes carregam por páginas o histórico completo de requisições, turnos, eventos, nós de superfície, arquivo, operações de arquivos, comandos e intervalos do log durável, carregando cada coleção quando seu cartão é aberto.
 - **Estimativas versus valores reais** — os valores por categoria usam a própria heurística de densidade fixa do dsh (a mesma do seu medidor de tokens integrado); os detalhes fixados da linha do tempo mostram os valores reais informados pelo provedor ao lado deles, e o cartão Tokens combina suas participações de composição estimadas com ≈ ao total faturado exato do provedor.
-- **Compatibilidade** — funciona com `@deepseek-ai/dsh` a partir de **0.2.0-rc.2** (as linhas `0.2.0` e `0.2.1` verificadas em suas versões rc.2, a linha `0.2.2` em sua versão rc.1 e a linha alfa `0.2.3` em `0.2.3-alpha.4`), a geração de log de sessão V4, por um único caminho de código orientado pela estrutura. A matriz por versão e como ela é verificada: [docs/compatibility.md](docs/compatibility.md).
+- **Compatibilidade** — funciona com `@deepseek-ai/dsh` a partir de **0.2.0-rc.2** (as linhas `0.2.0` e `0.2.1` verificadas em suas versões rc.2, a linha `0.2.2` em sua versão rc.1 e a linha `0.3.0` em `0.3.0-rc.2`), a geração de log de sessão V4, por um único caminho de código orientado pela estrutura. A matriz por versão e como ela é verificada: [docs/compatibility.md](docs/compatibility.md).
 - **I18n** — interface em 简体中文, English, 日本語, Español, Français, Deutsch, Русский e Português (trocar de idioma exige dsh 0.2.2+; as linhas suportadas anteriores oferecem apenas chinês e inglês).
 
 ## Gostou?

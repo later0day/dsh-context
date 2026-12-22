@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { describe, test } from 'vitest'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import { describe, test } from 'vitest'
 import { createContextActivityDefinition, type ActivityState } from '../../../src/host/activity'
+import type { TimelineEvent } from '../../../src/host/fold'
+import type { TimelineState } from '../../../src/host/foldState'
 import { createContextHeadersDefinition, type HeadersState } from '../../../src/host/headers'
 import { createContextTimelineDefinition } from '../../../src/host/timeline'
 import { canonicalLog, assistantMessage } from '../helpers/events'
-import type { TimelineEvent } from '../../../src/host/fold'
-import type { TimelineState } from '../../../src/host/foldState'
-import { RegistryDriver, RegistryViolationError, type Checkpoint, type SessionLike } from './registryDriver'
 import { assertStatesPlainJson, driveTimeline } from '../helpers/projection'
+import { RegistryDriver, RegistryViolationError, type Checkpoint, type SessionLike } from './registryDriver'
 
 function fullLog(): TimelineEvent[] {
   return [{ seq: 0, time: 0, type: 'session/created', data: {} }, ...canonicalLog()]
@@ -43,12 +43,7 @@ describe('registry contract — the semantics every supported line shares', () =
 
     const log = fullLog()
     const slim = bootSession(log, true)
-    const slimTimeline = slim.driver.snapshot(slim.session).values.contextTimeline as {
-      detailRev?: number
-      counts?: { steps: number }
-      nodes: unknown[]
-      requests: unknown[]
-    }
+    const slimTimeline = slim.driver.snapshot(slim.session).values.contextTimeline as { detailRev?: number; counts?: { steps: number }; nodes: unknown[]; requests: unknown[] }
     assert.equal(typeof slimTimeline.detailRev, 'number', 'the split marker rides the push feed')
     assert.equal(slimTimeline.counts?.steps, 2, 'the counters travel on the head')
     assert.equal(slimTimeline.nodes.length, 0, 'the collections stay off the wire')
@@ -97,7 +92,7 @@ describe('registry contract — the semantics every supported line shares', () =
     assert.ok(rows !== undefined, 'checkpoint rows are losslessly JSON-serializable')
     for (const key of ['contextTimeline', 'contextHeaders']) {
       const row = rows[key] as { ver: number; seq: number }
-      assert.equal(row.ver, key === 'contextTimeline' ? 49 : 1, 'the row carries the current state version')
+      assert.equal(row.ver, key === 'contextTimeline' ? 54 : 1, 'the row carries the current state version')
       assert.equal(row.seq, 12)
     }
   })
@@ -147,7 +142,11 @@ describe('registry contract — the semantics every supported line shares', () =
     const timeline = restored.values.contextTimeline as { current: { total: number }; nodes: unknown[] }
     assert.ok(timeline.current.total > 0, 'the refold serves the wire view')
     const refolded = (driver.checkpoint(session).contextTimeline as { val: { requests: { seq: number; prompt?: number }[] } }).val
-    assert.deepEqual(refolded.requests.map(r => r.seq), [14, 15], 'the head row keeps only the last requests for its last-value')
+    assert.deepEqual(
+      refolded.requests.map(r => r.seq),
+      [14, 15],
+      'the head row keeps only the last requests for its last-value',
+    )
     assert.deepEqual(
       refolded.requests.map(r => r.prompt ?? null),
       [null, 12],
@@ -189,7 +188,9 @@ describe('registry contract — the semantics every supported line shares', () =
     for (const event of malformed) {
       session.events[event.seq] = event
       session.seq = event.seq + 1
-      assert.doesNotThrow(() => { driver.driveEvent(session, event) })
+      assert.doesNotThrow(() => {
+        driver.driveEvent(session, event)
+      })
     }
     assert.ok(driver.snapshot(session).values.contextTimeline !== undefined)
   })

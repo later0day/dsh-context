@@ -1,10 +1,10 @@
-import type { FileOpRecord, RequestRecord, SurfaceNode } from '../shared/types'
-import { isImageFileOp, opsOfCall, parseCallArgs } from '../shared/fileOps'
-import { leafNameOf } from '../shared/attachment'
 import { fileAddressFor, isAbsoluteWorkspacePath, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { leafNameOf } from '../shared/attachment'
+import { isImageFileOp, opsOfCall, parseCallArgs } from '../shared/fileOps'
+import type { FileOpRecord, RequestRecord, SurfaceNode } from '../shared/types'
 import type { ConversationNodeLike } from './services'
 
-export type FileOp = FileOpRecord
+export type FileOp = FileOpRecord & { agent?: string }
 export type FileOpKind = FileOpRecord['kind']
 type FileForm = 'text' | 'image' | 'dir'
 
@@ -24,7 +24,10 @@ export function surfaceSeqOf(op: FileOp): number {
   return op.parent ?? op.seq
 }
 
-interface FileKindTotal { files: number; ops: number }
+interface FileKindTotal {
+  files: number
+  ops: number
+}
 
 export interface FileActivity {
   entries: FileEntry[]
@@ -106,9 +109,7 @@ const EXT_BUCKETS: (readonly [readonly string[], string, string])[] = [
 function dirGlyph(base: string): FileGlyph {
   if (base === '' || base === '.') return { glyph: '🏠', tip: 'files.glyph.root' }
   const name = base.toLowerCase()
-  for (const [names, glyph, tip] of DIR_BUCKETS) {
-    if (names.includes(name)) return { glyph, tip }
-  }
+  for (const [names, glyph, tip] of DIR_BUCKETS) if (names.includes(name)) return { glyph, tip }
   if (name.startsWith('.')) return { glyph: '🗄️', tip: 'files.glyph.hidden' }
   return { glyph: '📁', tip: 'files.form.dir' }
 }
@@ -125,12 +126,8 @@ function fileGlyph(base: string): FileGlyph {
   if (name === 'license' || name.startsWith('license.') || name === 'copying') return { glyph: '⚖️', tip: 'files.glyph.license' }
   if (name === '.env' || name.startsWith('.env.')) return { glyph: '⚙️', tip: 'files.glyph.config' }
   if (ext !== '') {
-    for (const [exts, label, color, tip] of CODE_LANGS) {
-      if (exts.includes(ext)) return { glyph: label, tip, color, text: badgeTextColor(color) }
-    }
-    for (const [exts, glyph, tip] of EXT_BUCKETS) {
-      if (exts.includes(ext)) return { glyph, tip }
-    }
+    for (const [exts, label, color, tip] of CODE_LANGS) if (exts.includes(ext)) return { glyph: label, tip, color, text: badgeTextColor(color) }
+    for (const [exts, glyph, tip] of EXT_BUCKETS) if (exts.includes(ext)) return { glyph, tip }
   }
   return { glyph: '📄', tip: 'files.form.text' }
 }
@@ -158,9 +155,7 @@ function trimSeps(path: string): string {
 function dotPathOf(path: string, windows: boolean): string {
   const sep = windows ? '\\' : '/'
   const native = windows ? path.replace(/\//g, '\\') : path
-  const trimmed = native
-    .replace(windows ? /^\\+/ : /^\/+/, '')
-    .replace(windows ? /\\{2,}/g : /\/{2,}/g, sep)
+  const trimmed = native.replace(windows ? /^\\+/ : /^\/+/, '').replace(windows ? /\\{2,}/g : /\/{2,}/g, sep)
   const dotPrefix = windows ? /^(?:\.\\)+/ : /^(?:\.\/)+/
   const bare = trimmed.replace(dotPrefix, '')
   if (bare === '' || bare === '.') return '.'
@@ -202,13 +197,7 @@ export function absPathOf(path: string, workspace: string | undefined): string |
   return isWindowsPath(workspace) ? resolved.replace(/\//g, '\\') : resolved
 }
 
-export function previewAddressOf(
-  path: string,
-  form: FileForm,
-  pattern: boolean | undefined,
-  sessionId: string | undefined,
-  workspace: string | undefined,
-): string | undefined {
+export function previewAddressOf(path: string, form: FileForm, pattern: boolean | undefined, sessionId: string | undefined, workspace: string | undefined): string | undefined {
   if (pattern === true || form === 'dir' || sessionId === undefined || sessionId === '') return undefined
   try {
     return fileAddressFor(sessionId, workspace, path)
@@ -218,9 +207,7 @@ export function previewAddressOf(
 }
 
 export function displayPathOf(path: string, workspace: string | undefined): string {
-  return displayStyleOf(path, workspace) === 'windows'
-    ? windowsDisplayPathOf(path, workspace)
-    : posixDisplayPathOf(path, workspace)
+  return displayStyleOf(path, workspace) === 'windows' ? windowsDisplayPathOf(path, workspace) : posixDisplayPathOf(path, workspace)
 }
 
 type DisplayStyle = 'windows' | 'posix'
@@ -232,14 +219,7 @@ export function displayStyleOf(path: string, workspace: string | undefined): Dis
 }
 
 export function totalsOf(entries: readonly FileEntry[]): FileActivity['totals'] {
-  const totals: FileActivity['totals'] = {
-    read: { files: 0, ops: 0 },
-    write: { files: 0, ops: 0 },
-    search: { files: 0, ops: 0 },
-    image: { files: 0, ops: 0 },
-    added: 0,
-    removed: 0,
-  }
+  const totals: FileActivity['totals'] = { read: { files: 0, ops: 0 }, write: { files: 0, ops: 0 }, search: { files: 0, ops: 0 }, image: { files: 0, ops: 0 }, added: 0, removed: 0 }
   for (const e of entries) {
     if (e.reads > 0) totals.read.files++
     if (e.writes > 0) totals.write.files++
@@ -264,17 +244,7 @@ function aggregateOps(ops: readonly FileOp[], before: number | null): FileActivi
     if (before !== null && key >= before) continue
     let entry = byPath.get(op.path)
     if (entry === undefined) {
-      entry = {
-        path: op.path,
-        form: formOf(op.tool, op.path),
-        reads: 0,
-        writes: 0,
-        searches: 0,
-        added: 0,
-        removed: 0,
-        ops: [],
-        ...(op.pattern === true ? { pattern: true as const } : {}),
-      }
+      entry = { path: op.path, form: formOf(op.tool, op.path), reads: 0, writes: 0, searches: 0, added: 0, removed: 0, ops: [], ...(op.pattern === true ? { pattern: true as const } : {}) }
       byPath.set(op.path, entry)
     }
     if (op.kind === 'read') entry.reads++
@@ -314,7 +284,7 @@ export function mergeByDisplay(entries: readonly FileEntry[], workspace: string 
 export function activityOfOps(ops: readonly FileOpRecord[], archive: readonly SurfaceNode[], before: number | null): FileActivity {
   const goneBySeq = new Map<number, number>()
   for (const n of archive) if (n.gone !== undefined) goneBySeq.set(n.seq, n.gone)
-  const joined = ops.map((op) => {
+  const joined = ops.map(op => {
     const gone = goneBySeq.get(surfaceSeqOf(op))
     return gone !== undefined && op.gone === undefined ? { ...op, gone } : op
   })
@@ -354,40 +324,31 @@ function programOf(conv: ConversationNodeLike | undefined): string | undefined {
 
 const SUBCALL_MAX_DEPTH = 8
 
-function foldSubCalls(
-  blocks: readonly unknown[],
-  parent: SurfaceNode,
-  program: string | undefined,
-  ops: FileOp[],
-  seen: Set<object>,
-  depth: number,
-): void {
+function foldSubCalls(blocks: readonly unknown[], parent: SurfaceNode, program: string | undefined, ops: FileOp[], seen: Set<object>, depth: number): void {
   if (depth > SUBCALL_MAX_DEPTH) return
   for (const block of blocks) {
     if (block === null || typeof block !== 'object' || seen.has(block)) continue
     seen.add(block)
     const sub = subCallOf(block)
     if (sub !== null) {
-      ops.push(...opsOfCall({
-        seq: sub.seq,
-        tool: sub.name,
-        argsRaw: sub.argsRaw,
-        err: sub.err,
-        ...(sub.time !== undefined ? { time: sub.time } : {}),
-        ...(parent.gone !== undefined ? { gone: parent.gone } : {}),
-        parent: parent.seq,
-        ...(program !== undefined ? { program } : {}),
-      }))
+      ops.push(
+        ...opsOfCall({
+          seq: sub.seq,
+          tool: sub.name,
+          argsRaw: sub.argsRaw,
+          err: sub.err,
+          ...(sub.time !== undefined ? { time: sub.time } : {}),
+          ...(parent.gone !== undefined ? { gone: parent.gone } : {}),
+          parent: parent.seq,
+          ...(program !== undefined ? { program } : {}),
+        }),
+      )
       if (sub.subCalls !== undefined) foldSubCalls(sub.subCalls, parent, program, ops, seen, depth + 1)
     }
   }
 }
 
-export function activityOf(
-  nodes: SurfaceNode[],
-  convOf: (seq: number) => ConversationNodeLike | undefined,
-  before: number | null,
-): FileActivity {
+export function activityOf(nodes: SurfaceNode[], convOf: (seq: number) => ConversationNodeLike | undefined, before: number | null): FileActivity {
   const ops: FileOp[] = []
   for (const n of nodes) {
     if (n.cat !== 'tool') continue
@@ -396,29 +357,26 @@ export function activityOf(
     if (tool === undefined) continue
     try {
       const conv = convOf(n.seq)
-      ops.push(...opsOfCall({
-        seq: n.seq,
-        tool,
-        argsRaw: conv?.call?.argsRaw,
-        meta: conv?.meta,
-        err: n.err === true || conv?.isError === true,
-        ...(n.time !== undefined ? { time: n.time } : {}),
-        ...(n.gone !== undefined ? { gone: n.gone } : {}),
-      }))
+      ops.push(
+        ...opsOfCall({
+          seq: n.seq,
+          tool,
+          argsRaw: conv?.call?.argsRaw,
+          meta: conv?.meta,
+          err: n.err === true || conv?.isError === true,
+          ...(n.time !== undefined ? { time: n.time } : {}),
+          ...(n.gone !== undefined ? { gone: n.gone } : {}),
+        }),
+      )
       const subCalls = conv?.subCalls
-      if (subCalls !== undefined && subCalls.length > 0) {
-        foldSubCalls(subCalls, n, programOf(conv), ops, new Set<object>(), 1)
-      }
-    } catch {
-    }
+      if (subCalls !== undefined && subCalls.length > 0) foldSubCalls(subCalls, n, programOf(conv), ops, new Set<object>(), 1)
+    } catch {}
   }
   return aggregateOps(ops, null)
 }
 
 export function locateStepOf(requests: RequestRecord[], seq: number, gone: number | undefined): number | 'live' | null {
   const sorted = requests.slice().sort((a, b) => a.seq - b.seq)
-  for (const r of sorted) {
-    if (r.seq > seq && (gone === undefined || gone > r.seq)) return r.seq
-  }
+  for (const r of sorted) if (r.seq > seq && (gone === undefined || gone > r.seq)) return r.seq
   return gone === undefined ? 'live' : null
 }

@@ -1,10 +1,5 @@
 import { calculateSessionCost, priceLookupsOf, type PriceFace, type PriceMiss } from '../shared/pricing'
-import type {
-  CostPriceFace,
-  CostPriceMiss,
-  SessionCostRead,
-  SessionCostUsage,
-} from '../shared/types'
+import type { CostPriceFace, CostPriceMiss, SessionCostRead, SessionCostUsage } from '../shared/types'
 import type { CatalogService } from './catalog'
 
 export interface CostSource {
@@ -23,6 +18,7 @@ function faceOf(provider: string, model: string, face: PriceFace): CostPriceFace
     via: face.via,
     confidence: face.confidence,
     ...(face.canonical === undefined ? {} : { canonical: face.canonical }),
+    ...(face.pid === 'deepseek' ? { deepseekPeak: true } : {}),
   }
 }
 
@@ -78,10 +74,7 @@ export function withCost<T extends object>(cost: CostSource | undefined, value: 
   return read === undefined ? value : { ...value, costRead: read }
 }
 
-export function withDetailCost<T extends object>(
-  cost: CostSource | undefined,
-  detail: T,
-): T & { head?: Costed & { costRead?: SessionCostRead } } {
+export function withDetailCost<T extends object>(cost: CostSource | undefined, detail: T): T & { head?: Costed & { costRead?: SessionCostRead } } {
   const head = (detail as { head?: Costed }).head
   if (cost === undefined || head === undefined) return detail
   return { ...detail, head: withCost(cost, head) }

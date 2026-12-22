@@ -1,38 +1,39 @@
 import type { Context } from '@deepseek-ai/cordis'
+import { meetsBaseline } from '../shared/version'
 import { createContextActivityDefinition } from './activity'
-import { createCatalogService } from './catalog'
-import { watchVersionChannel } from './versionRoute'
-import { createCostSource } from './cost'
 import { watchAttachmentChannel } from './attachment'
 import { createToolAttribution } from './attribution'
-import { watchBalanceChannel } from './balance'
 import { watchActivityBackfill } from './backfill'
+import { watchBalanceChannel } from './balance'
+import { createCatalogService } from './catalog'
 import { makeColdReadGate } from './coldRead'
+import { createColdTimelineStates } from './coldTimeline'
 import { watchCommandPageChannel } from './commandPages'
 import { Config, historyBounds, RECENT_SHADOW_BYTES, recentBounds, resolveBounds } from './config'
-import { createColdTimelineStates } from './coldTimeline'
-import { watchDetailChannel, createDetailGate, type DetailChannelGate } from './detail'
+import { createCostSource } from './cost'
 import { watchDeltaChannel } from './delta'
+import { watchDetailChannel, createDetailGate, type DetailChannelGate } from './detail'
 import { DetailShadow } from './detailShadow'
-import { observeOf, type ObserveSession } from './postRoute'
-import { createFallbackActivityDefinition, createFallbackHeadersDefinition, createFallbackTimelineDefinition } from './fallback'
 import { watchFactsChannel } from './facts'
-import { watchHistoryChannel } from './history'
-import { watchHeadsChannel } from './headsRoute'
+import { createFallbackActivityDefinition, createFallbackHeadersDefinition, createFallbackTimelineDefinition } from './fallback'
 import { watchFleetChannel } from './fleet'
+import { startFoldWorkerChannel } from './foldWorker'
 import { createContextHeadersDefinition } from './headers'
+import { watchHeadsChannel } from './headsRoute'
+import { watchHistoryChannel } from './history'
 import { watchOverviewRoute } from './overview'
+import { createOverviewCache } from './overviewCache'
+import { observeOf, type ObserveSession } from './postRoute'
 import { watchPromptInjection } from './promptInjection'
-import { watchStepIdentity } from './stepIdentity'
-import { watchSkillCatalog } from './skills'
 import { watchRecomChannel } from './recoms'
+import { watchSkillCatalog } from './skills'
 import { watchSnapshotRoute } from './snapshotRoute'
+import { watchStepIdentity } from './stepIdentity'
 import { watchTimelineRowSweep } from './sweep'
 import { createContextTimelineDefinition } from './timeline'
 import { detectHarnessVersion } from './version'
-import { meetsBaseline } from '../shared/version'
-import { createOverviewCache } from './overviewCache'
-import { startFoldWorkerChannel } from './foldWorker'
+import { watchVersionChannel } from './versionRoute'
+import { watchDetailPresence } from './watchRoute'
 
 export const name = 'dsh-context'
 
@@ -46,7 +47,12 @@ export function apply(ctx: Context, config: Config): void {
   const catalog = createCatalogService()
   const pricing = createCostSource(catalog)
   const harnessVersion = detectHarnessVersion(ctx)
-  ctx.effect(() => () => { catalog.dispose() }, 'dsh-context: catalog cache')
+  ctx.effect(
+    () => () => {
+      catalog.dispose()
+    },
+    'dsh-context: catalog cache',
+  )
   watchVersionChannel(ctx, catalog)
   watchBalanceChannel(ctx, harnessVersion ?? '0.0.0')
   watchRecomChannel(ctx, { warm: true })
@@ -66,6 +72,7 @@ export function apply(ctx: Context, config: Config): void {
   const observe = (): ObserveSession | undefined => observeOf(ctx)
   const shadow = new DetailShadow(ctx, historyBounds(bounds), coldReads, observe)
   const recentShadow = new DetailShadow(ctx, recentBounds(bounds), coldReads, observe, undefined, RECENT_SHADOW_BYTES)
+  watchDetailPresence(ctx, { detail: shadow, recent: recentShadow })
   watchDetailChannel(ctx, bounds, coldReads, gate, shadow, pricing)
   const deltaGate: DetailChannelGate = { ...gate, live: false }
   const ownerOf = attribution.ownerOf.bind(attribution)
@@ -79,20 +86,25 @@ export function apply(ctx: Context, config: Config): void {
   const cache = createOverviewCache({ config })
   watchHeadsChannel(ctx, { bounds, coldReads, cost: pricing, cache })
   gate.retain('contextTimeline', ctx.sessionProjections.register(createContextTimelineDefinition(config, () => gate.live, pricing)))
-  ctx.sessionProjections.register(createContextHeadersDefinition(name => attribution.ownerOf(name)))
-  ctx.sessionProjections.register(createContextActivityDefinition())
+  gate.retain('contextHeaders', ctx.sessionProjections.register(createContextHeadersDefinition(name => attribution.ownerOf(name))))
+  gate.retain('contextActivity', ctx.sessionProjections.register(createContextActivityDefinition()))
   watchTimelineRowSweep(ctx)
   let overview: ReturnType<typeof watchOverviewRoute> | null = null
   let warmTimer: ReturnType<typeof setTimeout> | null = null
-  ctx.effect(() => () => {
-    if (warmTimer !== null) clearTimeout(warmTimer)
-    warmTimer = null
-  }, 'dsh-context: overview warm schedule')
+  ctx.effect(
+    () => () => {
+      if (warmTimer !== null) clearTimeout(warmTimer)
+      warmTimer = null
+    },
+    'dsh-context: overview warm schedule',
+  )
   const backfill = watchActivityBackfill(ctx, coldReads, undefined, {
     ownCache: cache,
     config,
     autoStart: true,
-    onStart: () => { catalog.ensure() },
+    onStart: () => {
+      catalog.ensure()
+    },
     onChange: () => {
       if (warmTimer !== null) return
       warmTimer = setTimeout(() => {
