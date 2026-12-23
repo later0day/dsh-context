@@ -25,6 +25,9 @@ const surfaceNodeSchema = z
     tool: z.string().optional(),
     err: z.boolean().optional(),
     skill: z.string().optional(),
+    catalog: z.array(z.object({ name: z.string(), description: z.string() }).strict()).optional(),
+    catalogUpdate: z.boolean().optional(),
+    catalogIncomplete: z.boolean().optional(),
     calls: z.array(z.string()).optional(),
     agent: z.string().optional(),
   })
@@ -263,6 +266,8 @@ const costFaceSchema = z
   .object({
     provider: z.string(),
     model: z.string(),
+    priceProvider: z.string().optional(),
+    priceModel: z.string().optional(),
     rate: z.object({ hit: z.number(), miss: z.number(), write: z.number(), out: z.number() }).strict(),
     via: z.string(),
     confidence: z.enum(['high', 'medium', 'low']),
@@ -290,6 +295,9 @@ export const contextTimelineSchema = z
     generatedAnswerTokens: z.number().int().nonnegative().optional(),
     generatedCallTokens: z.number().int().nonnegative().optional(),
     toolCalls: z.number().int().nonnegative().optional(),
+    ptcRuns: z.number().int().nonnegative().optional(),
+    ptcInnerCalls: z.number().int().nonnegative().optional(),
+    ptcIncomplete: z.boolean().optional(),
     toolTally: tallySchema.optional(),
     programTally: tallySchema.optional(),
     skillNames: z.array(z.string()).optional(),
@@ -405,12 +413,17 @@ const timelineStateSchema = z.object({
   pendingCodeStarts: z.record(z.string(), z.number()).optional(),
   cuaMarkedReqSeq: z.number().int().optional(),
   toolTally: tallySchema.optional(),
+  toolCalls: z.number().int().nonnegative().optional(),
+  ptcRuns: z.number().int().nonnegative().optional(),
+  ptcInnerCalls: z.number().int().nonnegative().optional(),
+  ptcIncomplete: z.boolean().optional(),
+  pendingCodeRoots: z.record(z.string(), z.string()).optional(),
   programTally: tallySchema.optional(),
   commandCalls: z.array(z.string()).optional(),
   commandCallsOverflow: z.boolean().optional(),
 }) as unknown as z.ZodType<TimelineState>
 
-export const TIMELINE_STATE_VERSION = 54
+export const TIMELINE_STATE_VERSION = 55
 
 export function createContextTimelineDefinition(config: Config, slim: () => boolean, cost?: CostSource): WiredProjection<'contextTimeline', TimelineState> {
   const bounds = resolveBounds(config)

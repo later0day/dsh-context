@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -5,6 +6,7 @@ import { act, createElement as h } from 'react'
 import { describe, test, vi } from 'vitest'
 import type { CommsAgent } from '../../../src/client/commsModel'
 import { PulseIncrement, incrementRangeKeysOf, type PulseIncrementProps } from '../../../src/client/components/pulseIncrement'
+import { agentResolverOf } from '../../../src/client/fleetAgents'
 import type { CommsRow, FleetDelegationRow } from '../../../src/client/fleetDetail'
 import type { IncrementRequest } from '../../../src/client/fleetSeries'
 import type { PulseIncrementFlagEvent } from '../../../src/client/pulseIncrementModel'
@@ -111,6 +113,7 @@ function makeProps(overrides: Props = {}): PulseIncrementProps {
     failed: false,
     onRetry: vi.fn(),
     agents: AGENTS,
+    agentOf: agentResolverOf(AGENTS, new Map(), new Map(), kit.t),
     usage: USAGE,
     delegations: DELEGATIONS,
     comms: COMMS,
@@ -144,6 +147,20 @@ function ticksText(container: ParentNode): string[] {
   return queryAll(container, '.lc-inc-tick').map(tick => tick.textContent ?? '')
 }
 
+type CssRule = { selectors: string[]; body: string }
+
+function pulseCss(): string {
+  return readFileSync(join(process.cwd(), 'src/client/styles/pulse.css'), 'utf8')
+}
+
+function cssRulesOf(source: string): CssRule[] {
+  return [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(match => ({ selectors: match[1].split(',').map(item => item.trim()), body: match[2] }))
+}
+
+function pulseContainerRules(css: string): { query: string; rules: CssRule[] }[] {
+  return [...css.matchAll(/@container pulse \(([^)]+)\) \{((?:[^{}]|\{[^{}]*\})*)\}/g)].map(match => ({ query: match[1].trim(), rules: cssRulesOf(match[2]) }))
+}
+
 describe('PulseIncrement', () => {
   test('range buckets switch the ledger wording to range labels', () => {
     assert.deepEqual(incrementRangeKeysOf(1), { hint: 'fleet.increment.hint', ledger: 'fleet.increment.ledgerMinute', tag: 'fleet.increment.tagMinute', caption: 'fleet.increment.captionMinute' })
@@ -156,8 +173,7 @@ describe('PulseIncrement', () => {
   })
 
   test('top and bottom plots share equal row tracks and padding for identical drawing heights', () => {
-    const css = readFileSync(join(process.cwd(), 'src/client/styles/pulse.css'), 'utf8')
-    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(match => ({ selectors: match[1].split(',').map(item => item.trim()), body: match[2] }))
+    const rules = cssRulesOf(pulseCss())
     const rows = 'grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) 17px'
     for (const selector of ['.lc-inc-labels', '.lc-inc-plot-wrap']) {
       const matched = rules.filter(rule => rule.selectors.includes(selector))
@@ -172,6 +188,31 @@ describe('PulseIncrement', () => {
     }
     const waves = rules.find(rule => rule.selectors.includes('.lc-inc-waves'))
     assert.ok(waves?.body.includes('top: calc(50% - 27.5px)'), 'wave pills stay anchored to the top baseline')
+  })
+
+  test('wide increment cards use a 3:1 track ratio and fold below 1100px container width', () => {
+    const css = pulseCss()
+    const rules = cssRulesOf(css)
+    const containers = pulseContainerRules(css)
+    const base = rules.find(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc' && rule.body.includes('display: grid'))
+    assert.ok(base?.body.includes('grid-template-columns: minmax(0, 1fr)'), 'narrow layout stacks cards in one column')
+    const wide = containers.find(entry => entry.query === 'min-width: 1100px' && entry.rules.some(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc'))
+    assert.ok(wide, '1100px two-column container block exists')
+    const mainTrack = wide.rules.find(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc')
+    const ledgerTrack = wide.rules.find(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc-ledger')
+    assert.ok(mainTrack?.body.includes('grid-template-columns: minmax(0, 3fr) minmax(0, 1fr)'), '1100px block gives main and side cards 3fr and 1fr tracks')
+    assert.ok(ledgerTrack?.body.includes('grid-template-columns: minmax(0, 1fr)'), '1100px block switches the side ledger to one column')
+    const folded = containers.find(entry => entry.query === 'max-width: 1099px' && entry.rules.some(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc-ledger'))
+    assert.ok(
+      folded?.rules.some(rule => rule.selectors.length === 1 && rule.selectors[0] === '.lc-inc-ledger' && rule.body.includes('grid-template-columns: repeat(2, minmax(0, 1fr))')),
+      'below 1100px stacked ledger uses two columns',
+    )
+    assert.ok(!css.includes('minmax(0, 1fr) 342px'), 'side card is no longer fixed at 342px')
+    const legacy = containers.filter(entry => entry.query === 'min-width: 900px' || entry.query === 'max-width: 899px')
+    assert.ok(
+      !legacy.some(entry => entry.rules.some(rule => rule.selectors.some(selector => selector === '.lc-inc' || selector === '.lc-inc-ledger' || selector.startsWith('.lc-inc.is-solo')))),
+      'old 900px two-column increment rules are retired',
+    )
   })
 
   test('shows a skeleton while pending and the empty or failed card otherwise', async () => {
@@ -277,8 +318,8 @@ describe('PulseIncrement', () => {
       flags.map(flag => flag.getAttribute('aria-label')),
       [
         `0:00 · ${kit.t('fleet.pulse.delegationShort')}`,
-        `0:02 · ${kit.t('fleet.pulse.traffic', { n: 2 })} · ${kit.t('fleet.increment.reportKind')}`,
-        `0:03 · ${kit.t('fleet.pulse.traffic', { n: 2 })} · ${kit.t('fleet.pulse.delegationShort')} · ${kit.t('fleet.increment.reportKind')}`,
+        `0:02 · ${kit.t('fleet.increment.reportKind')} ×2`,
+        `0:03 · ${kit.t('fleet.pulse.delegationShort')} · ${kit.t('fleet.increment.reportKind')}`,
         `0:04 · ${kit.t('fleet.increment.reportKind')}`,
       ],
     )
@@ -516,7 +557,7 @@ describe('PulseIncrement', () => {
     await m.unmount()
   })
 
-  test('flag hover previews its minute and links a single involved agent', async () => {
+  test('flag hover shows only its rich tooltip without flipping the ledger or dimming agents', async () => {
     const props = makeProps()
     const m = await mount(h(PulseIncrement, props))
     const root = m.container
@@ -524,26 +565,44 @@ describe('PulseIncrement', () => {
     const onHover = props.onHoverAgent as ReturnType<typeof vi.fn>
     await pointerOver(flagSingle)
     assertElementHasClasses(root, '.lc-inc-flag:nth-child(1)', ['is-hover'])
-    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerMinute'))
-    assertElementText(root, '.lc-inc-mode-sub', '0:00–0:01')
-    assert.equal(onHover.mock.calls.at(-1)?.[0], 'p1')
+    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerFull'))
+    assert.ok(onHover.mock.calls.every(call => call[0] === null))
+    assertElementCount(document.body, '.lc-flagtip', 1)
     await pointerOut(flagSingle)
     assertElementMissing(root, '.lc-inc-flag.is-hover')
     assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerFull'))
-    assert.equal(onHover.mock.calls.at(-1)?.[0], null)
+    assert.ok(onHover.mock.calls.every(call => call[0] === null))
+    assertElementCount(document.body, '.lc-flagtip', 0)
+    onHover.mockClear()
     await focus(flagSingle)
-    assertElementText(root, '.lc-inc-mode-sub', '0:00–0:01')
-    assert.equal(onHover.mock.calls.at(-1)?.[0], 'p1')
+    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerFull'))
+    assert.equal(onHover.mock.calls.length, 0)
+    assertElementCount(document.body, '.lc-flagtip', 1)
     await blur(flagSingle)
     assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerFull'))
-    assert.equal(onHover.mock.calls.at(-1)?.[0], null)
+    assert.equal(onHover.mock.calls.length, 0)
+    assertElementCount(document.body, '.lc-flagtip', 0)
     const flagMany = flagOf(root, '0:02 ·')
     await pointerOver(flagMany)
-    assert.equal(onHover.mock.calls.at(-1)?.[0], null)
-    assertElementText(root, '.lc-inc-mode-sub', '0:02–0:03')
-    assertElementText(root, '.lc-inc-side-total b', '+10')
+    assert.equal(onHover.mock.calls.length, 0)
+    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerFull'))
+    assertElementText(root, '.lc-inc-side-total b', '2.8M')
     assertElementCount(root, '.lc-inc-flag.is-hover', 1)
+    assertElementMissing(root, '.lc-inc-tip')
+    assertElementMissing(root, '.lc-inc-cursor')
     await pointerOut(flagMany)
+    assertElementMissing(root, '.lc-inc-tip')
+    assertElementCount(document.body, '.lc-flagtip', 0)
+
+    const plot = query(root, '.lc-inc-plot-wrap')
+    const topSvg = query<SVGSVGElement>(root, '.lc-inc-plot-top svg')
+    stubRect(plot, rectOf(0, 0, 1000, 188))
+    await pointerMove(topSvg, 700, 20)
+    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerMinute'))
+    await pointerOver(flagOf(root, '0:03 ·'))
+    assertElementText(root, '.lc-inc-side-title h3', kit.t('fleet.increment.ledgerMinute'))
+    assertElementText(root, '.lc-inc-mode-sub', '0:03–0:04')
+    assertElementCount(document.body, '.lc-flagtip', 1)
     assertElementMissing(root, '.lc-inc-tip')
     await m.unmount()
   })

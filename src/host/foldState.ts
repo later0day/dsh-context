@@ -227,6 +227,11 @@ export interface TimelineState {
   commandsFloor?: number
   commandStats?: CommandStats
   toolTally?: Record<string, number>
+  toolCalls?: number
+  ptcRuns?: number
+  ptcInnerCalls?: number
+  ptcIncomplete?: boolean
+  pendingCodeRoots?: Record<string, string>
   programTally?: Record<string, number>
   commandCalls?: string[]
   commandCallsOverflow?: boolean
@@ -244,7 +249,9 @@ export interface TimelineState {
 const stateBytes = new WeakMap<TimelineState, number>()
 
 function nodeBytesOf(node: SurfaceNode): number {
-  return WIRE_BYTES.node + textBytes(node.text) + textBytes(node.name) + textBytes(node.tool) + textBytes(node.skill) + textBytes(node.agent) + textBytes(node.form)
+  let bytes = WIRE_BYTES.node + textBytes(node.text) + textBytes(node.name) + textBytes(node.tool) + textBytes(node.skill) + textBytes(node.agent) + textBytes(node.form)
+  for (const entry of node.catalog ?? []) bytes += WIRE_BYTES.entry + textBytes(entry.name) + textBytes(entry.description)
+  return bytes
 }
 
 function commandBytesOf(rec: CommandStateRecord): number {
@@ -315,6 +322,8 @@ export function stateBytesOf(state: TimelineState): number {
     bytes += WIRE_BYTES.entry + textBytes(key)
     for (const op of pendingOps[key]) bytes += WIRE_BYTES.fileOp + textBytes(op.path) + textBytes(op.detail)
   }
+  const pendingRoots = state.pendingCodeRoots ?? {}
+  for (const key in pendingRoots) bytes += WIRE_BYTES.entry + textBytes(key) + textBytes(pendingRoots[key])
   stateBytes.set(state, bytes)
   return bytes
 }
@@ -428,7 +437,6 @@ export function trimState(st: TimelineState, bounds: FoldBounds): void {
     }
     if (drop > 0) {
       const floor = st.archived[drop - 1].gone
-      /* v8 ignore next 1 */
       if (floor !== undefined) st.archiveFloor = Math.max(st.archiveFloor ?? 0, floor)
       st.archived = st.archived.slice(drop)
     }

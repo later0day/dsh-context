@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import assert from 'node:assert/strict'
 import { IconAgentPresetOutlineRegular, IconApiOutlineRegular, IconCompareSplitOutlineRegular, IconSparkleRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { createElement as h } from 'react'
@@ -161,6 +162,48 @@ describe('StatsContext', () => {
     assertElementCount(m.container, '.lc-ledger-team-count', 0, 'a zero count stays plain label text')
     assertElementText(m.container, '.lc-card-title .lc-stats-slogan', 'Open-sourcing Context, see the beauty of Harness.', 'the title row ends with the slogan')
     await m.unmount()
+  })
+
+  test('separates PTC program runs from actual tool totals and flags unrecoverable inner calls visibly', async () => {
+    const clean = await mount(
+      h(StatsContext, {
+        counts: NO_COUNTS,
+        files: NO_FILES,
+        toolCalls: 98,
+        ptcRuns: 32,
+        ptcInnerCalls: 98,
+        tools: [
+          ['read', 51],
+          ['grep', 36],
+          ['glob', 9],
+          ['fl_bash', 2],
+        ],
+        locale: 'en',
+      }),
+    )
+    await flush()
+    assertElementText(clean.container, '.lc-ledger-out-head .lc-ledger-total', '98')
+    assertElementText(clean.container, '.lc-ledger-out-head .lc-ledger-note', '32 program runs, 98 inner tool calls')
+    assertElementCount(clean.container, '.lc-ledger-note-warn', 0)
+    assert.deepEqual(chipsOf(query(clean.container, '.lc-ledger-out-chips')), ['read51', 'grep36', 'glob9', 'fl_bash2'])
+    await clean.unmount()
+
+    const incompleteOnly = await mount(h(StatsContext, { counts: NO_COUNTS, files: NO_FILES, toolCalls: 32, ptcRuns: 0, ptcIncomplete: true, tools: [['run_code', 32]], locale: 'en' }))
+    await flush()
+    assertElementText(incompleteOnly.container, '.lc-ledger-out-head .lc-ledger-total', '32')
+    assertElementText(incompleteOnly.container, '.lc-ledger-note-warn', 'Inner tool calls are not fully recorded in this log and cannot be fully reconstructed')
+    assertElementCount(incompleteOnly.container, '.lc-ledger-note > span', 1)
+    await incompleteOnly.unmount()
+
+    const both = await mount(h(StatsContextZh, { counts: NO_COUNTS, files: NO_FILES, toolCalls: 10, ptcRuns: 2, ptcInnerCalls: 10, ptcIncomplete: true, tools: [['read', 10]], locale: 'zh' }))
+    await flush()
+    assertElementTexts(both.container, '.lc-ledger-note > span', ['2 次程序运行，内部 10 次工具调用', '内层工具派发记录不全，无法完整还原内层工具统计'])
+    await both.unmount()
+
+    const plain = await mount(h(StatsContext, { counts: NO_COUNTS, files: NO_FILES, toolCalls: 3, tools: [['read', 3]], locale: 'en' }))
+    await flush()
+    assertElementCount(plain.container, '.lc-ledger-note', 0)
+    await plain.unmount()
   })
 
   test('absent counters and cost degrade to zeros and dimmed chips', async () => {
@@ -428,14 +471,16 @@ describe('StatsContext', () => {
         files: NO_FILES,
         tools: [],
         cost: { 'future-provider': { 'deepseek-v4-flash': { peak: { uncached: 1, cacheRead: 0, cacheWrite: 0, output: 0 } } } },
-        costRead: { usd: 0.0000015, ready: true, faces: [{ ...FACE_FLASH, via: 'deepseek-family', confidence: 'low', deepseekPeak: true }] },
+        costRead: { usd: 0.0000015, ready: true, faces: [{ ...FACE_FLASH, priceProvider: 'deepseek', priceModel: 'deepseek-flash', via: 'deepseek-family', confidence: 'low', deepseekPeak: true }] },
         locale: 'en',
       }),
     )
     await flush()
     assert.ok(costCellsOf(inferred.container)[0].startsWith('Fleet?1/$'))
-    assert.ok(costTipOf(inferred.container, 'team').includes('reference estimate'))
-    assert.ok(costTipOf(inferred.container, 'team').includes('peak windows'))
+    const inferredTip = costTipOf(inferred.container, 'team')
+    assert.ok(inferredTip.includes('reference estimate'))
+    assert.ok(inferredTip.includes('peak windows'))
+    assert.ok(inferredTip.includes('Priced as listed on models.dev for deepseek · deepseek-flash.'))
     await inferred.unmount()
   })
 

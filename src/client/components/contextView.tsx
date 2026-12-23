@@ -30,10 +30,11 @@ import {
 } from '../services'
 import { useContextSession } from '../sessionData'
 import { overviewThresholdOf, type ContextSettings } from '../settings'
+import { readSkillCatalog } from '../skills'
 import { tallyEntriesOf } from '../tallySort'
 import { metricOfChoice, type TimelineMetric } from '../timelineMetric'
 import { makeDeltaFetcher } from '../timelineSource'
-import { useFileOpener, useFilePreview } from '../useFileOpener'
+import { useFileOpener, useFilePreview, usePathPreview } from '../useFileOpener'
 import { openFleetView, subscribeContextFocus, takeContextFocusRequest, useFleetMemberFocus, type ContextFocusRequest } from '../viewFocus'
 import type { ViewKit } from '../viewkit'
 import { makeAgentGraph } from './agentGraph'
@@ -179,7 +180,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
             hoverTimer.current = null
             const trailing = seq
             startTransition(() => {
-              /* v8 ignore next 2 */
               if (hoverPending.current === trailing) setHoveredSeq(trailing)
             })
           },
@@ -199,7 +199,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
         setHoverCat(key)
       })
     }, [])
-    /* v8 ignore start */
     useEffect(() => {
       if (!inSidebar || typeof IntersectionObserver !== 'function') return
       const el = rootRef.current
@@ -215,7 +214,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
         observer.disconnect()
       }
     }, [inSidebar, data])
-    /* v8 ignore stop */
     const [kindFilter, setKindFilter] = useState<EventKindFilter>('all')
     const [nodeFocus, setNodeFocus] = useState<{ step: number | 'live'; key: string; cat: Category | 'system' | 'tools' } | null>(null)
     const clearNodeFocus = useCallback(() => {
@@ -293,7 +291,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const [browserCap, setBrowserCap] = useState<number | null>(null)
     const syncBrowserCap = useCallback((): void => {
       const col = leftColRef.current
-      /* v8 ignore next 1 */
       if (col === null) return
       const next = browserCapOf([...col.children].map(el => el.getBoundingClientRect()))
       setBrowserCap(prev => (prev === next ? prev : next))
@@ -301,7 +298,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     useEffect(() => {
       syncBrowserCap()
     }, [syncBrowserCap, data, sidebarVisible])
-    /* v8 ignore start */
     useEffect(() => {
       const col = leftColRef.current
       if (col === null || typeof ResizeObserver !== 'function') return
@@ -312,7 +308,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
         observer.disconnect()
       }
     }, [sidebarVisible, syncBrowserCap])
-    /* v8 ignore stop */
     const onJump = useCallback(
       (jump: StatsJump): void => {
         if (jump === 'turns' || jump === 'steps') {
@@ -360,7 +355,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
       if (typeof sessionId !== 'string' || sessionId === '') return
       if (restoredRef.current === sessionId) return
       restoredRef.current = sessionId
-      /* v8 ignore next 3 */
       const scroller = rootRef.current !== null ? rootRef.current.closest('[data-conversation-scroll]') : null
       if (scroller === null) return
       scrollerRef.current = scroller as HTMLElement
@@ -388,7 +382,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const remote = remoteStateOf(displayRequests.length, source.detailState, source.retryDetail)
     const opStampOf = useMemo(() => stepStampOf(requests), [requests])
     const markers = useMemo(() => attachMarkers(displayRequests, events), [displayRequests, events])
-    /* v8 ignore next 1 */
     const dnaAllowed = dna && (!inSidebar || sidebarVisible)
     const dnaEager = dnaAllowed && displayRequests.length <= DNA_LAZY_MIN
     const dnaCacheOwner = useMemo(() => ({ data, headers }), [data, headers])
@@ -533,6 +526,7 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const hasCommands = fullCommandList.length > 0 || (data.commandStats?.runs ?? 0) > 0
     const fileOpener = useFileOpener(ctx)
     const previewFile = useFilePreview(ctx, sessionKey, workspace)
+    const previewPath = usePathPreview(ctx, sessionKey, workspace)
     const openAttachment = useMemo(() => makeAttachmentOpener(ctx, typeof sessionId === 'string' ? sessionId : undefined, workspace), [ctx, sessionId, workspace])
     const locateFileOp = useCallback(
       (op: FileOp): void => {
@@ -546,7 +540,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const locateCommand = useCallback(
       (rec: Command): void => {
         const seq = commandSurfaceSeqOf(rec)
-        /* v8 ignore next 1 */
         if (seq === undefined) return
         const step = locateStepOf(requests, seq, rec.gone)
         if (step === null) return
@@ -557,7 +550,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     )
     const locateNode = useCallback(
       (node: SurfaceNode, isResponse: boolean): void => {
-        /* v8 ignore next 1 */
         if (activeReq === null) return
         const next = isResponse && activeIdx + 1 < displayRequests.length ? displayRequests[activeIdx + 1] : null
         const step: number | 'live' = isResponse ? (next !== null ? next.seq : 'live') : activeReq.seq
@@ -581,7 +573,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const revealStep = useCallback(
       (seq: number): void => {
         const idx = boundaryIndex(requests, seq)
-        /* v8 ignore next 1 */
         if (idx < 0) return
         const target = requests[idx].seq
         setOverview(false)
@@ -620,7 +611,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
 
     const markerOf = (req: RequestRecord): ContextEventRecord | undefined => {
       const i = displayRequests.indexOf(req)
-      /* v8 ignore next 1 */
       return markers[i]
     }
 
@@ -642,8 +632,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
     const activeLocale = localeSvc !== undefined && typeof localeSvc.getLocale === 'function' ? localeSvc.getLocale().active : 'en'
     const subtitle = providerModelLabelOf(data.provider, data.model, data.reasoningEffort)
     const gate = unsupportedOf(data.unsupported)
-
-    /* v8 ignore next 2 */
     if (inSidebar && !sidebarVisible) return <div className="lc-root" ref={rootRef} />
 
     const compositionCard = <CurrentComposition head={head} subtitle={subtitle} hoverKey={hoverCat} onHoverKey={handleHoverKey} />
@@ -700,7 +688,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
                   setGranularity('turn')
                   let seq: number | null = null
                   for (const req of displayRequests) if ((req.turn ?? 0) === turn) seq = req.seq
-                  /* v8 ignore next 1 */
                   if (seq !== null) selectStep(seq)
                 }}
               />
@@ -731,7 +718,6 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
             <RequestDetail
               request={activeReq}
               prev={timelineMode === 'delta' && activeIdx >= 0 ? (activeIdx > 0 ? displayRequests[activeIdx - 1] : null) : undefined}
-              /* v8 ignore next 1 */
               marker={activeReq !== null ? markerOf(activeReq) : undefined}
               brief={brief}
               convOf={convOf}
@@ -775,6 +761,9 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
         locale={activeLocale}
         session={sessionKey}
         workspace={workspace}
+        fetchSkills={readSkillCatalog}
+        previewPath={previewPath}
+        openExternalPath={fileOpener}
       />
     )
 
@@ -787,6 +776,9 @@ export function makeContextView(ctx: ClientCtx, kit: ViewKit, settings: ContextS
               humanInputs={data.humanInputs}
               answers={data.answers}
               toolCalls={data.toolCalls}
+              ptcRuns={data.ptcRuns}
+              ptcInnerCalls={data.ptcInnerCalls}
+              ptcIncomplete={data.ptcIncomplete}
               files={ioTotals}
               tools={toolTally}
               commands={commandBoard}

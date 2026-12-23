@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, createElement as h, type ReactElement } from 'react'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, test, vi } from 'vitest'
 import { LEAD_HUE, agentForestOf, familyHue, type AgentNode } from '../../../src/client/agentTree'
 import { makeAgentGraph } from '../../../src/client/components/agentGraph'
 import { makeErrorBoundary } from '../../../src/client/components/errorBoundary'
@@ -112,6 +113,15 @@ describe('agentGraph', () => {
       assert.equal(wheel(stage, 30, 0), true, 'horizontal swipe canceled at the stage edge')
       assert.equal(wheel(stage, 30, 120), false, 'vertical-dominant gestures stay with the page')
 
+      await m.unmount()
+    })
+
+    test('the inspector unpin action stays inert without a session jump', async () => {
+      const face = new FakeSessions(family())
+      const View = makeView(face)
+      const m = await mount(h(View, { sessionId: 'root', self: selfStats(), pinnedId: 'worker' }))
+      await click(query(m.container, '.lc-inspector-btn'))
+      assert.deepEqual(face.opened, [])
       await m.unmount()
     })
 
@@ -483,7 +493,7 @@ describe('agentGraph', () => {
       const m = await mount(h(View, { sessionId: 'root', forest, hoverId: 'done', onHover, inspector: false }))
       assertElementHasClasses(m.container, '[data-agent="done"]', ['lc-agent-hover'])
       await hover(query(m.container, '[data-agent="worker"]'))
-      expect(onHover).toHaveBeenCalledWith('worker')
+      assert.deepEqual(onHover.mock.calls, [['worker']])
       assertElementHasClasses(m.container, '[data-agent="done"]', ['lc-agent-hover'])
       await m.unmount()
       const hidden = await mount(h(View, { sessionId: 'root', forest: null }))

@@ -8,6 +8,7 @@ import type { Translate } from '../i18n'
 import { subscribeInvalidations } from '../invalidation'
 import { nameColorOf } from '../nameColor'
 import { IconAgentPreset, IconApi, IconCompareSplit, IconData, IconSparkle } from '../primitives'
+import { ptcNotesOf } from '../ptcNotes'
 import { type ClientCtx } from '../services'
 import type { ViewKit } from '../viewkit'
 import { useElementSize } from './useElementMetrics'
@@ -67,6 +68,10 @@ function hasDeepSeekPeak(usage: SessionCostUsage | null | undefined, rows: reado
   return fromUsage || rows.some(r => r.face.deepseekPeak === true)
 }
 
+function priceFaceLabelOf(face: CostPriceFace): { p: string; m: string } {
+  return face.priceProvider !== undefined && face.priceModel !== undefined ? { p: face.priceProvider, m: face.priceModel } : { p: face.provider, m: face.model }
+}
+
 export interface SubagentStats {
   usage: SessionCostUsage | null
   count: number
@@ -94,7 +99,6 @@ export function makeSubagentCost(ctx: ClientCtx, heads: AgentHeads): (sessionId:
       const cold = fold.cold
       if (cold.length === 0) return
       const land = (head: ContextTimeline | null | undefined, id: string): void => {
-        /* v8 ignore next 1 */
         if (head !== null && head !== undefined) setLanded(prev => (prev.get(id) === head ? prev : new Map(prev).set(id, head)))
       }
       if (cold.length > 1) {
@@ -182,6 +186,9 @@ interface StatsContextProps {
   onCommandMore?: () => void
   onEventsClick?: (kind: StatsEventKind | null) => void
   toolCalls?: number
+  ptcRuns?: number
+  ptcInnerCalls?: number
+  ptcIncomplete?: boolean
   files: { reads: number; writes: number; searches: number; images: number }
   tools: readonly (readonly [string, number])[]
   commands?: { runs: number; top: readonly (readonly [string, number])[] }
@@ -219,7 +226,6 @@ function useFittedChips(items: readonly (readonly [string, number])[]) {
     const row = rowRef.current
     const gauge = gaugeRef.current
     const chipGauge = chipGaugeRef.current
-    /* v8 ignore next 3 */
     if (row === null || gauge === null || chipGauge === null) return
     const width = row.getBoundingClientRect().width
     if (!(width > 0)) {
@@ -357,7 +363,7 @@ export function makeStatsContext(kit: ViewKit, useSubagentCost: (sessionId: stri
                   <i>{t(label)}</i> <b>{fmtRate(r.face.rate[bucket])}</b>
                 </span>
               ))}
-              <span className="lc-stat-tip-by">{t('stats.costPriceBy', { p: r.face.provider, m: r.face.model })}</span>
+              <span className="lc-stat-tip-by">{t('stats.costPriceBy', priceFaceLabelOf(r.face))}</span>
             </span>
           ))}
         </span>
@@ -401,6 +407,7 @@ export function makeStatsContext(kit: ViewKit, useSubagentCost: (sessionId: stri
     }
     const ioTotal = (props.humanInputs ?? 0) + props.files.reads + props.files.writes + props.files.searches + props.files.images
     const toolTotal = props.toolCalls ?? props.tools.reduce((sum, [, n]) => sum + n, 0)
+    const ptcNotes = ptcNotesOf(t, fmt, props.ptcRuns, props.ptcInnerCalls, props.ptcIncomplete === true)
     const commandTop = props.commands?.top ?? []
     const chip = (key: string, label: string, value: number, color: string, opts: { title?: string; tip?: ReactNode; jump: StatsJump }): ReactElement => {
       const wire = jumpWire(opts.jump, opts.tip === undefined)
@@ -562,6 +569,12 @@ export function makeStatsContext(kit: ViewKit, useSubagentCost: (sessionId: stri
                 {t('stats.toolCalls')}
               </span>
               <b className="lc-ledger-total">{fmt(toolTotal)}</b>
+              {ptcNotes.program !== undefined || ptcNotes.warning !== undefined ? (
+                <span className="lc-ledger-note">
+                  {ptcNotes.program !== undefined ? <span>{ptcNotes.program}</span> : null}
+                  {ptcNotes.warning !== undefined ? <span className="lc-ledger-note-warn">{ptcNotes.warning}</span> : null}
+                </span>
+              ) : null}
             </div>
             <ChipLane
               items={props.tools}
