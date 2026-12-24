@@ -318,7 +318,6 @@ describe('manifest', () => {
     engines: { dsh: string }
     peerDependencies: Record<string, string>
     devDependencies: Record<string, string>
-    dsh: { compatibility: { dshReleases: Record<string, string> } }
   }
   const manifest = JSON.parse(read('package.json')) as Manifest
   const versions = BASELINES.map(baseline => baseline.version)
@@ -331,10 +330,10 @@ describe('manifest', () => {
   const satisfies = (version: string, range: string): boolean => semver.satisfies(version, range, { includePrerelease: true })
 
   describe('supported-set lockstep', () => {
-    test('dshReleases, baselines and the CI tag fetches name the same staged releases', () => {
-      assert.deepEqual(manifest.dsh.compatibility.dshReleases, Object.fromEntries(versions.map(version => [`${version}+`, 'compatible'])))
-      // Fork workflows can omit all baseline tag fetches. Keep partial lists subject to the check.
-      const forkBlobs = process.env.DSH_FORK_WORKFLOW_BLOBS === '1'
+    // Fork workflows can omit all baseline tag fetches; keep partial lists subject to the check.
+    // Upstream 0.99.1 dropped manifest.dsh.compatibility.dshReleases, so only baselines are compared now.
+    const forkBlobs = process.env.DSH_FORK_WORKFLOW_BLOBS === '1'
+    test('baselines and the CI tag fetches name the same staged releases', () => {
       for (const artifact of ['.github/workflows/pr-checks.yml', '.github/workflows/release.yml']) {
         const tags = [...read(artifact).matchAll(/refs\/tags\/(dsh-v[0-9a-z.-]+)/gi)].map(match => match[1])
         if (forkBlobs && !BASELINES.some(baseline => tags.includes(baseline.tag))) continue

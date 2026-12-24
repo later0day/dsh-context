@@ -77,14 +77,6 @@
         "@deepseek-ai/dsh-client-ui-sidebar-right"
       ],
       "platform": "web"
-    },
-    "compatibility": {
-      "dshReleases": {
-        "0.2.0-rc.2+": "compatible",
-        "0.2.1-rc.2+": "compatible",
-        "0.2.2-rc.1+": "compatible",
-        "0.3.0-rc.5+": "compatible"
-      }
     }
   },
   "keywords": [
@@ -130,8 +122,8 @@
     "@deepseek-ai/schemastery": "3.19.0",
     "@shikijs/langs": "^4.6.1",
     "@stylistic/eslint-plugin": "^5.10.0",
-    "@tailwindcss/node": "4.3.3",
-    "@tailwindcss/oxide": "4.3.3",
+    "@tailwindcss/node": "4.3.5",
+    "@tailwindcss/oxide": "4.3.5",
     "@types/jsdom": "^30.0.0",
     "@types/node": "^26.6.12",
     "@types/react": "^18.3.33",
@@ -164,7 +156,6 @@
     "semver": "^7.8.6",
     "shiki": "^4.6.1",
     "simple-icons": "16.38.1",
-    "typescript": "7.1.2",
     "zustand": "~4.4.7"
   }
 }
