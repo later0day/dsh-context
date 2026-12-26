@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { HeaderEpochContent } from '../shared/types'
 import { makeRetentionCache } from './retention'
-import type { ClientCtx, ContentFetcher, ConversationNodeLike, HeaderFetcher, HistoryEntryLike, SessionAddressLike, SessionPageFace } from './services'
+import type { ClientCtx, ContentFetcher, ConversationNodeLike, HeaderFetcher, HistoryEntryLike, SessionAddressLike, SessionHistoryReader, SessionPageFace } from './services'
 
 function eventOf(entry: unknown): { type: string; seq: number; data: Record<string, unknown> } | null {
   if (entry === null || typeof entry !== 'object') return null
@@ -108,26 +108,28 @@ export function pageNodesOf(entries: readonly unknown[]): Map<number, Conversati
   return nodes
 }
 
-function readPageOf(face: unknown): SessionPageFace['page'] | undefined {
+function readPageOf(face: unknown): SessionHistoryReader | undefined {
   if (face === null || typeof face !== 'object') return undefined
   try {
-    const fn = (face as Record<string, unknown>).page
-    return typeof fn === 'function' ? (fn as SessionPageFace['page']).bind(face) : undefined
+    const record = face as Record<string, unknown>
+    const page = record.page
+    const fn = typeof page === 'function' ? page : record.events
+    return typeof fn === 'function' ? (fn as SessionHistoryReader).bind(face) : undefined
   } catch {
     return undefined
   }
 }
 
-let declaredPage: SessionPageFace['page'] | undefined
+let declaredPage: SessionHistoryReader | undefined
 
 const faceListeners = new Set<() => void>()
 
-function setPageFace(page: SessionPageFace['page'] | undefined): void {
+function setPageFace(page: SessionHistoryReader | undefined): void {
   declaredPage = page
   for (const listener of [...faceListeners]) listener()
 }
 
-export function historyFace(): SessionPageFace['page'] | undefined {
+export function historyFace(): SessionHistoryReader | undefined {
   return declaredPage
 }
 
@@ -138,11 +140,11 @@ export function subscribeHistoryFace(listener: () => void): () => void {
   }
 }
 
-function faceSnapshot(): SessionPageFace['page'] | undefined {
+function faceSnapshot(): SessionHistoryReader | undefined {
   return declaredPage
 }
 
-export function useHistoryFace(): SessionPageFace['page'] | undefined {
+export function useHistoryFace(): SessionHistoryReader | undefined {
   return useSyncExternalStore(subscribeHistoryFace, faceSnapshot, faceSnapshot)
 }
 

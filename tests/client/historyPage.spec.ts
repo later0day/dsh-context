@@ -11,6 +11,7 @@ import { copySkillPath, readSkillCatalog, setSkillCopier, skillInfoListOf } from
 import { detailStoreOf, resetTimelineDetailStores } from '../../src/client/timelineSource'
 import { stubFetch, valueReply } from './helpers/fetch'
 import { asClientCtx, TestClientCtx } from './helpers/harness'
+import { armHistoryFaces, historyEvent as ev, historyPageFace as pageFace } from './helpers/history'
 import { flush, mount, makeKit } from './helpers/kit'
 
 describe('historyPage', () => {
@@ -147,28 +148,7 @@ describe('historyPage', () => {
     })
   })
 
-  function armHistoryFaces(remote: unknown): TestClientCtx {
-    const ctx = new TestClientCtx()
-    ctx.setService('remote', remote)
-    ctx.setService('remote.session', {
-      get page() {
-        throw new Error('cannot get property "remote.session" without inject')
-      },
-    })
-    watchHistoryFaces(asClientCtx(ctx))
-    return ctx
-  }
-
-  const ev = (type: string, seq: number, data: unknown) => ({ type, seq, time: seq, data })
-
   const plainOf = (sessionId: string) => (): SessionAddressLike => ({ kind: 'session', sessionId })
-
-  const pageFace = (events: unknown[], calls: unknown[] = [], envelope: (records: unknown[]) => unknown = r => ({ ok: true, value: { records: r } })) => ({
-    page: (request: unknown) => {
-      calls.push(request)
-      return Promise.resolve(envelope(events.map(event => ({ type: 'event', event }))))
-    },
-  })
 
   describe('makeContentFetcher — the per-session targeted read', () => {
     test('undefined while the declared slot holds no face', () => {
@@ -472,7 +452,7 @@ describe('historyPage', () => {
   })
 
   describe('the declared-face store — resolution, revocation, and the mount race', () => {
-    test('the face resolves late (watch armed before the services) and clears on unload', () => {
+    test.each(['page', 'events'])('the %s face resolves late (watch armed before the services) and clears on unload', method => {
       const ctx = new TestClientCtx()
       watchHistoryFaces(asClientCtx(ctx))
       assert.equal(historyFace(), undefined)
@@ -482,7 +462,7 @@ describe('historyPage', () => {
           throw new Error('cannot get property "remote.session" without inject')
         },
       })
-      ctx.setService('remote', { session: pageFace([ev('user/message', 1, {})]) })
+      ctx.setService('remote', { session: { [method]: pageFace([ev('user/message', 1, {})]).page } })
       assert.ok(historyFace() !== undefined, 'the late-fired inject resolved the face')
       assert.ok(makeContentFetcher(plainOf('s')) !== undefined, 'a fetcher built after the landing face exists')
       ctx.dispose()

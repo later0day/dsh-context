@@ -182,8 +182,11 @@ export interface HistoryEntryLike {
 
 export type SessionAddressLike = { kind: 'session'; sessionId: string } | { kind: 'subagent'; parentSessionId: string; childSessionId: string; mode: 'one-shot' | 'continuable' | 'unknown' }
 
+export type SessionHistoryReader = (request: { address: SessionAddressLike; throughSeq: number; beforeSeq?: number; maxMessages?: number }, signal?: AbortSignal) => Promise<unknown>
+
 export interface SessionPageFace {
-  page(request: { address: SessionAddressLike; throughSeq: number; beforeSeq?: number; maxMessages?: number }, signal?: AbortSignal): Promise<unknown>
+  page?: SessionHistoryReader
+  events?: SessionHistoryReader
 }
 
 interface ConnectionFace {

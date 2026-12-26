@@ -5,7 +5,7 @@ import { describe, test, vi } from 'vitest'
 import { makeAgentHeads } from '../../../src/client/agentHeads'
 import { makeContextView } from '../../../src/client/components/contextView'
 import { makeRichText } from '../../../src/client/components/richText'
-import { makeContentFetcher, watchHistoryFaces } from '../../../src/client/historyPage'
+import { historyFace, makeContentFetcher, makeHeaderFetcher, watchHistoryFaces } from '../../../src/client/historyPage'
 import { DICT_EN } from '../../../src/client/i18n'
 import { conversationNodesOf, imageLoaderOf, openResourceVia, openSessionVia, sessionAddressOf, type SessionStandardProps } from '../../../src/client/services'
 import { createContextSettings } from '../../../src/client/settings'
@@ -13,6 +13,7 @@ import { watchSidebarContextTab } from '../../../src/client/sidebar'
 import type { ContextTimeline } from '../../../src/shared/types'
 import { BASELINES } from '../../baselines'
 import { asClientCtx, TestClientCtx } from '../helpers/harness'
+import { armHistoryFaces, historyEvent as ev, historyPageFace as pageFace } from '../helpers/history'
 import { click, makeKit, mount, queryAll, text } from '../helpers/kit'
 import { baselineCtx, chatSeat, convNodes } from './baselineFaces'
 
@@ -209,6 +210,119 @@ for (const baseline of BASELINES) {
     })
   })
 }
+
+describe('client faces — Alpha.1 history endpoint compatibility', () => {
+  test.each([
+    { kind: 'session', sessionId: 'alpha-session' },
+    { kind: 'subagent', parentSessionId: 'alpha-parent', childSessionId: 'alpha-child', mode: 'continuable' },
+  ] as const)('Alpha.1 events-only history reads $kind content with its durable address and receiver', async address => {
+    const calls: unknown[] = []
+    const session = {
+      records: [{ event: ev('user/message', 7, { content: [{ type: 'text', text: 'ALPHA BODY' }] }) }],
+      async events(request: unknown, signal?: AbortSignal) {
+        assert.equal(this, session)
+        assert.ok(signal instanceof AbortSignal)
+        calls.push(request)
+        return { ok: true, value: { records: this.records } }
+      },
+    }
+    const ctx = armHistoryFaces({ session })
+    try {
+      const fetch = makeContentFetcher(() => address)
+      assert.ok(fetch)
+      const node = await fetch(7)
+      assert.deepEqual(node?.content, [{ type: 'text', text: 'ALPHA BODY' }])
+      assert.equal(await fetch(7), node)
+      assert.deepEqual(calls, [{ address, throughSeq: 7, beforeSeq: 8 }])
+    } finally {
+      ctx.dispose()
+    }
+    assert.equal(historyFace(), undefined)
+    assert.equal(
+      makeContentFetcher(() => address),
+      undefined,
+    )
+  })
+
+  test('Alpha.1 events-only history reads request headers', async () => {
+    const calls: unknown[] = []
+    const { page: events } = pageFace([ev('system/message', 3, { message: { content: [{ type: 'text', text: 'ALPHA PROMPT' }] } })], calls)
+    const ctx = armHistoryFaces({ session: { events } })
+    try {
+      const fetch = makeHeaderFetcher(plainOf('alpha-session'))
+      assert.ok(fetch)
+      assert.deepEqual(await fetch(3), { system: 'ALPHA PROMPT', systemBlocks: [{ text: 'ALPHA PROMPT' }], tools: [] })
+      assert.deepEqual(calls, [{ address: { kind: 'session', sessionId: 'alpha-session' }, throughSeq: 3, beforeSeq: 4 }])
+    } finally {
+      ctx.dispose()
+    }
+  })
+
+  test('keeps the legacy page endpoint when both history methods exist', async () => {
+    const calls: unknown[] = []
+    const events = vi.fn(async () => ({ records: [] }))
+    const ctx = armHistoryFaces({ session: { ...pageFace([ev('user/message', 7, { content: [{ type: 'text', text: 'LINEAGE BODY' }] })], calls), events } })
+    try {
+      assert.deepEqual((await makeContentFetcher(plainOf('legacy-session'))!(7))?.content, [{ type: 'text', text: 'LINEAGE BODY' }])
+      assert.equal(calls.length, 1)
+      assert.equal(events.mock.calls.length, 0)
+    } finally {
+      ctx.dispose()
+    }
+  })
+
+  test.each([undefined, null, 42])('Alpha.1 events works when page is %s', async page => {
+    const { page: events } = pageFace([ev('user/message', 7, { content: [{ type: 'text', text: 'ALPHA BODY' }] })])
+    const ctx = armHistoryFaces({ session: { page, events } })
+    try {
+      const fetch = makeContentFetcher(plainOf('alpha-session'))
+      assert.ok(fetch)
+      assert.deepEqual((await fetch(7))?.content, [{ type: 'text', text: 'ALPHA BODY' }])
+    } finally {
+      ctx.dispose()
+    }
+  })
+
+  test('Alpha.1 events failures reject without claiming missing history', async () => {
+    const failure = new Error('events transport failed')
+    const ctx = armHistoryFaces({
+      session: {
+        events: async () => {
+          throw failure
+        },
+      },
+    })
+    try {
+      const content = makeContentFetcher(plainOf('alpha-session'))
+      const header = makeHeaderFetcher(plainOf('alpha-session'))
+      assert.ok(content)
+      assert.ok(header)
+      await assert.rejects(content(7), failure)
+      await assert.rejects(header(3), failure)
+    } finally {
+      ctx.dispose()
+    }
+  })
+
+  test('does not retry events after a legacy page request fails', async () => {
+    const failure = new Error('legacy transport failed')
+    const events = vi.fn(async () => ({ records: [] }))
+    const ctx = armHistoryFaces({
+      session: {
+        page: async () => {
+          throw failure
+        },
+        events,
+      },
+    })
+    try {
+      await assert.rejects(makeContentFetcher(plainOf('legacy-session'))!(7), failure)
+      assert.equal(events.mock.calls.length, 0)
+    } finally {
+      ctx.dispose()
+    }
+  })
+})
 
 describe('client faces — markdown chrome prop (required)', () => {
   test('every markdown render carries a well-formed `labels` chrome', async () => {
