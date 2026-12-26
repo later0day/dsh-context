@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import type {Worker} from 'node:worker_threads'
 import type {SessionEvent} from '@deepseek-ai/dsh-session'
 import {describe, test, vi} from 'vitest'
+import {Config} from '../../src/host/config'
 import {createFoldPool} from '../../src/host/foldWorker'
 
 interface SentMessage {
@@ -45,6 +46,28 @@ function events(length: number): SessionEvent[] {
 const flush = () => new Promise(resolve => setImmediate(resolve))
 
 describe('fold pool backpressure and bounded queue', () => {
+  test('normalizes schema-validated volatile configs to cloneable numeric bounds before postMessage', async () => {
+    const rig = workerRig()
+    const post = rig.worker.postMessage.bind(rig.worker)
+    rig.worker.postMessage = (message: unknown) =>{  post(structuredClone(message)); }
+    const pool = createFoldPool(() => rig.worker)
+    const pending = pool.fold(Config({}), events(4_001))
+    for (let chunk = 0; chunk < 3; chunk++) {
+      rig.emit('message', {kind: 'ack'})
+      await flush()
+    }
+    rig.done()
+    await pending
+    pool.dispose()
+    const begin = rig.sent.find(message => message.kind === 'begin') as SentMessage & {config: Record<string, unknown>}
+    assert.ok(begin)
+    assert.deepEqual(
+      Object.keys(begin.config).sort(),
+      ['maxArchiveNodes', 'maxCommandChars', 'maxCommands', 'maxEvents', 'maxFileOps', 'maxKeptTurns', 'maxRequestSteps', 'maxSpans', 'maxNodes'].sort(),
+    )
+    assert.ok(Object.values(begin.config).every(v => typeof v === 'number'))
+  })
+
   test('only one chunk is in flight and end follows the final acknowledgement', async () => {
     const rig = workerRig()
     const pool = createFoldPool(() => rig.worker)
