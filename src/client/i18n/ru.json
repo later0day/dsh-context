@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "Резерв сжатия",
   "overview.reserveOutput": "Резерв под вывод LLM",
   "overview.reserveHeadroomTip": "Автосжатие ожидается при {p}% окна",
-  "overview.reserveHeadroomBuffer": "Буфер, сохраняемый свободным перед резервом вывода",
+  "overview.reserveHeadroomBuffer": "Буфер, зарезервированный для автоматического сжатия",
   "overview.reserveOutputTip": "Максимальное число выходных токенов модели",
   "overview.reserveTrigger": "Порог автосжатия",
   "overview.reserveTriggerTip": "Сжатие срабатывает, когда использованные токены достигают этой отметки",

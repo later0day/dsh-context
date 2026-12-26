@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "Komprimierungsreserve",
   "overview.reserveOutput": "Reservierung für LLM-Ausgabe",
   "overview.reserveHeadroomTip": "Die automatische Komprimierung wird voraussichtlich bei {p} % des Fensters ausgelöst",
-  "overview.reserveHeadroomBuffer": "Puffer, der vor der Ausgabereservierung freigehalten wird",
+  "overview.reserveHeadroomBuffer": "Für automatische Komprimierung freigehaltener Puffer",
   "overview.reserveOutputTip": "Die maximale Ausgabemenge des Modells in Tokens",
   "overview.reserveTrigger": "Auslöser der automatischen Komprimierung",
   "overview.reserveTriggerTip": "Die Komprimierung wird ausgelöst, wenn die genutzten Tokens diese Linie erreichen",

@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "Margem de compactação",
   "overview.reserveOutput": "Reserva de saída do LLM",
   "overview.reserveHeadroomTip": "A compactação automática deve ser acionada em {p}% da janela",
-  "overview.reserveHeadroomBuffer": "Buffer mantido livre antes da reserva de saída",
+  "overview.reserveHeadroomBuffer": "Margem reservada para a compactação automática",
   "overview.reserveOutputTip": "Máximo de tokens de saída do modelo",
   "overview.reserveTrigger": "Acionador da compactação automática",
   "overview.reserveTriggerTip": "A compactação é acionada quando os tokens usados atingem esta linha",

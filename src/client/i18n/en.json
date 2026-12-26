@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "Compaction Headroom",
   "overview.reserveOutput": "LLM Output Reservation",
   "overview.reserveHeadroomTip": "Auto-compaction is expected to fire at {p}% of the window",
-  "overview.reserveHeadroomBuffer": "Buffer kept free ahead of the output reservation",
+  "overview.reserveHeadroomBuffer": "Buffer kept free for automatic compaction",
   "overview.reserveOutputTip": "The model's maximum output tokens",
   "overview.reserveTrigger": "Auto-compaction trigger",
   "overview.reserveTriggerTip": "Compaction fires when the used tokens reach this line",

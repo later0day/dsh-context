@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "圧縮用ヘッドルーム",
   "overview.reserveOutput": "モデル最大出力の予約",
   "overview.reserveHeadroomTip": "自動圧縮はウィンドウの {p}% で発動する見込み",
-  "overview.reserveHeadroomBuffer": "出力予約の前に確保するバッファ",
+  "overview.reserveHeadroomBuffer": "自動圧縮用に確保する余裕",
   "overview.reserveOutputTip": "モデルの最大出力 Token 数",
   "overview.reserveTrigger": "自動圧縮の発動ライン",
   "overview.reserveTriggerTip": "使用量がこのラインに達すると圧縮が発動",

@@ -30,7 +30,7 @@
   "overview.reserveHeadroom": "压缩预留空间",
   "overview.reserveOutput": "模型最大输出预留",
   "overview.reserveHeadroomTip": "自动压缩预计在窗口的 {p}% 处触发",
-  "overview.reserveHeadroomBuffer": "在输出预留之前留出的缓冲",
+  "overview.reserveHeadroomBuffer": "为自动压缩保留的缓冲区",
   "overview.reserveOutputTip": "模型最大输出 token 数",
   "overview.reserveTrigger": "自动压缩触发线",
   "overview.reserveTriggerTip": "已用量到达此线时触发压缩",

@@ -45,6 +45,8 @@ body[data-ds-dark-theme] .lc-stacked { background: color-mix(in srgb, var(--colo
 .lc-reserve { position: absolute; top: 0; bottom: 0; z-index: 1; pointer-events: auto; cursor: help; }
 .lc-reserve-headroom { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--dsw-alias-state-warn-primary) 24%, transparent) 0 5px, transparent 5px 10px); }
 .lc-reserve-output { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--dsw-alias-state-business-primary) 24%, transparent) 0 5px, transparent 5px 10px); }
+.lc-reserve-headroom.lc-reserve-independent { bottom: 50%; height: 50%; }
+.lc-reserve-output.lc-reserve-independent { top: 50%; height: 50%; }
 .lc-trigger { position: absolute; top: 0; bottom: 0; width: 9px; transform: translateX(-50%); z-index: 1; pointer-events: auto; cursor: help; }
 .lc-trigger::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--dsw-alias-state-warn-primary); }
 .lc-stacked-free.lc-stacked-rest-pick, .lc-reserve.lc-stacked-rest-pick, .lc-trigger.lc-stacked-rest-pick { cursor: pointer; }
